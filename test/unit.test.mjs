@@ -365,7 +365,7 @@ test('plugin.json declares a plain right-rail app (no session scope)', () => {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'plugin.json'), 'utf8'));
   const app = manifest.extensions['pro.mira'].contributes.apps[0];
-  assert.equal(manifest.version, '0.5.0');
+  assert.equal(manifest.version, '0.5.1');
   assert.equal(app.scope, undefined);
   assert.ok(Array.isArray(app.surfaces) && app.surfaces.includes('desktop'));
 });

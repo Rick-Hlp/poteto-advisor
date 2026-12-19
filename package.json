@@ -1,9 +1,9 @@
 {
   "name": "poteto-advisor",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
-  "description": "Mira 右栏「土豆参谋 🥔」插件（实时抓框、会话/Bot/频道模型自动继承与抽屉切换、默认10条上文；入口在右侧栏）",
+  "description": "Mira right-rail prompt advisor plugin: live draft sync, stuck diagnosis, draft polish with replace/undo, dynamic read-only rule audit, hot-reloaded strategies, and cross-session write guards.",
   "license": "MIT",
   "scripts": {
     "check": "node scripts/check.mjs",

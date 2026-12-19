@@ -8,17 +8,17 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const manifest = {
   name: 'poteto-advisor',
-  version: '0.5.0',
-  description: 'Poteto Advisor right-rail panel: live composer sync, auto-inherited model (session / Bot / Mira Bot for channels) with drawer override, stuck diagnosis, draft polishing with diff/replace/undo, and read-only rule audit. Derived from pstack (MIT, Lauren Tan 2026).',
+  version: '0.5.1',
+  description: 'Mira right-rail prompt advisor that fills your composer without auto-sending. Syncs live drafts across sessions, Bot DMs, and group chats; offers stuck diagnosis, draft polish with stacked or wide side-by-side compare, one-click replace and conflict-safe undo, dynamic read-only rule audits, hot-reloaded .md strategies, pinned/follow/custom models with global search, cross-session write guards, and offline copy fallback. Derived from pstack (MIT, Lauren Tan 2026).',
   author: { name: 'Rick' },
   license: 'MIT',
-  keywords: ['poteto', 'pstack', 'advisor', 'prompt', 'reframe', 'sharpen', 'audit'],
+  keywords: ['poteto', 'pstack', 'advisor', 'prompt', 'draft', 'rewrite', 'reframe', 'sharpen', 'audit'],
   extensions: {
     'pro.mira': {
       apiVersion: 1,
       displayName: 'Poteto Advisor',
       displayNameZh: '土豆参谋',
-      descriptionZh: 'Mira 右栏「土豆参谋 🥔」：实时抓取当前会话/Bot私聊/群聊输入框草稿并随切换自动同步；自动继承当前工作会话或当前 Bot 模型（频道默认 Mira Bot 模型，支持抽屉随时手动切换）。支持卡壳诊断、改前改后对比回填与一键撤销、只读规则体检。含 pstack MIT 许可（Lauren Tan 2026）。',
+      descriptionZh: 'Mira 右侧栏提问参谋与提示词编辑器，全程只回填不自动发送。随工作会话、Bot 私聊与群聊切换自动同步草稿和最近上文；提供卡壳诊断、草稿改写（默认整宽上下排、宽屏可左右对比、一键回填与防覆盖撤销）及随当前窗口动态切换范围的只读规则体检；支持外置 .md 策略热切换、固定/跟随/临时模型与全局搜索、跨会话防错写、手改草稿冲突保护与离线复制兜底。含 pstack MIT 许可（Lauren Tan 2026）。',
       icon: 'pro.mira/assets/icon.png',
       permissions: [],
       functions: {

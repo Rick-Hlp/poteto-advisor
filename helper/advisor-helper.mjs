@@ -14,7 +14,7 @@ import { createComposer } from './composer.mjs';
 import { createModelRunner } from './model-runner.mjs';
 import { listStrategies, openStrategyDir, strategyListSignature } from './strategy-loader.mjs';
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.5.1';
 const APP_ID = 'advisor';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
