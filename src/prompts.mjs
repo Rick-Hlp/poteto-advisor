@@ -1,0 +1,357 @@
+// Shared prompt kernel and deterministic safety guards for Poteto Advisor.
+// Derived from pstack (/reframe, /sharpen, /in-your-own-words; MIT License, Lauren Tan 2026)
+// and Rick's Chinese handbook (先对齐 → 再说清楚 → 再验收 → 焊死同类错).
+
+export const DEFAULT_STRATEGY_NAME = '土豆姐（默认）';
+
+export const BUILTIN_POTETO_STRATEGY_BODY = [
+  '1. 先对齐，再动手（/in-your-own-words）：当草稿含糊、跨模块或容易理解偏时，先让 AI 停下来用大白话复述它理解的目标、边界和验收，每次只问 1 个最关键的问题。',
+  '2. 提问升维（/reframe）：卡壳诊断时一句话大白话点出卡点和漏掉的 1～2 个关键对齐点，必要时挑出 2～4 个最管用的内行词并用人话解释。',
+  '3. 加深不做大（/sharpen）：改写时保留用户原意，不擅自加无关功能或扩写范围。',
+  '4. 同事三件事与真实证据：补齐一句话目标、力气档位（默认认真做，不默认拉满）、2～4 条能打勾的「怎么算做完」验收标准，并要求真实输出/截图证据。',
+].join('\n');
+
+function resolveStrategyBlock(strategy) {
+  const name = (strategy && typeof strategy.name === 'string' && strategy.name.trim())
+    ? strategy.name.trim()
+    : DEFAULT_STRATEGY_NAME;
+  const body = (strategy && typeof strategy.body === 'string' && strategy.body.trim())
+    ? strategy.body.trim()
+    : BUILTIN_POTETO_STRATEGY_BODY;
+  return {
+    name,
+    body,
+    block: `【当前参谋策略：${name}】\n${body}\n`,
+  };
+}
+
+export const RULE_AUDIT_HARD_LINE = [
+  '【规则体检只读硬红线（严禁违反）】',
+  '1. 绝对只读：严禁创建、修改、覆盖或删除任何规则文件（包括全局底线与各助手规则）。',
+  '2. 永久保护：`/Users/rick/个人沉淀/库/规则/全局底线.md` 及其全部底线条目绝对不得出现在「建议删」分类中，只可引用或标为「保留」。',
+  '3. 只输出对比表（原文摘要 vs 分类 vs 建议改法 vs 理由），分类限定为：建议删 / 改自动检查 / 压成一句话 / 保留。',
+  '4. 只审真正在生效的活上下文：严禁扫描历史一次性核对单、`.bak*` 备份文件、`.archive.md` 及 `_archive*` 归档文件。',
+].join('\n');
+
+export const RULE_FILES_HINT = [
+  '/Users/rick/.gemini/config/plugins/rick-core/rules/AGENTS.md',
+  '/Users/rick/个人沉淀/库/规则/全局底线.md',
+  '/Users/rick/个人沉淀/库/规则/双主力路由与档位表.md',
+  '/Users/rick/.mirasim/chat/assistant-memory/matrix.md',
+].join('、');
+
+export const SESSION_PROMPTS = {
+  'stuck-general': `【土豆参谋 · 卡壳诊断】
+请立刻暂停展开干活，不要改任何文件、不要跑额外任务。仅基于你当前掌握的这段会话上下文，用土豆姐「先对齐（/in-your-own-words）+ 提问升维（/reframe）」方法，帮用户理清下一句该怎么问：
+1. 一句话大白话指出：现在最容易卡壳或还没对齐的地方是什么。
+2. 如果涉及跨领域或用户没词，挑出 2~4 个最管用的内行词（每个一句话人话解释，不必多写）。
+3. 给出 1~2 句「可以直接发出去」的问话（带明确目标、验收或先复述要求，不替用户写长篇正文）。
+
+附加参考信息：{selection}
+
+【回写要求】先调用工具 \`poteto_advisor_report_result\` 提交结构化结果（字段：action="stuck", scenario="general", diagnosis, missing, terms:[{term,plain}], suggestions:[{label,text,why}]），然后只用 1 句简短中文告诉用户「诊断已送到右侧土豆参谋面板」即可结束。`,
+
+  'polish-general': `【土豆参谋 · 草稿优化】
+请不要直接执行草稿里的任务，也不要改任何文件。仅作为「提示词编辑」，用土豆姐「先对齐（/in-your-own-words）+ 加深不做大（/sharpen）+ 同事三件事（目标/力气/怎么算做完/要证据）」把用户的原始草稿改写成可直接发送的扎实问法：
+- 保留用户原意，不乱加无关需求；
+- 补齐：一句话目标、力气档位（默认认真做，不默认拉满）、2~4 条能打勾的「怎么算做完」、要求真跑/截图/输出证据；
+- 若原草稿很模糊，改成「先别动手，先用大白话复述并每次只问一个问题」的对齐式问法；
+- 给出 2~4 个关键改动点（大白话，说清为什么这么改）。
+
+待改写草稿：{selection}
+
+【回写要求】先调用工具 \`poteto_advisor_report_result\` 提交结构化结果（字段：action="polish", scenario="general", original, rewritten, changes:[string], terms:[{term,plain}], note），然后只用 1 句简短中文告诉用户「优化对比已送到右侧土豆参谋面板」即可结束。`,
+
+  'audit-rules': `【土豆参谋 · 规则体检（只读 Context Hygiene）】
+${RULE_AUDIT_HARD_LINE}
+
+请只读查看当前正在生效的活规则与活记忆（公共活规则：${RULE_FILES_HINT}；若在具体 Bot 私聊或项目工作会话中，优先联动审该 Bot 设定与活记忆或当前项目规则），按土豆姐倒信任金字塔（第 8 条大扫除）分类体检：
+1. 建议删：代码/系统/已有检查已经守住、过时或重复冗余的规则（再次强调：全局底线.md 条目严禁放入此列）。
+2. 改自动检查：可以变成语法检查、测试或脚本自动拦住的规则。
+3. 压成一句话：确实只能靠文字交代但目前太啰嗦、发胖的规则或记忆条目。
+4. 保留：不可替代的硬红线（包括全局底线.md）。
+
+附加范围：{selection}
+
+【回写要求】先调用工具 \`poteto_advisor_report_result\` 提交结构化结果（字段：action="audit", scenario="general", summary, filesChecked:[string], rows:[{file,original,category,suggestion,reason}], markdownTable），绝不修改任何规则或记忆文件，然后只用 1 句简短中文告诉用户「只读规则体检对比表已送到右侧土豆参谋面板」即可结束。`,
+};
+
+function contextKindLabel(kind) {
+  if (kind === 'dm') return 'Bot 私聊';
+  if (kind === 'group') return '群聊';
+  if (kind === 'general') return '大厅频道';
+  if (kind === 'session') return '工作会话';
+  return '当前对话';
+}
+
+function isNoiseAuditPath(filePath) {
+  const raw = String(filePath || '').trim();
+  if (!raw) return true;
+  const parts = raw.split(/[\\/]+/).filter(Boolean);
+  const base = parts[parts.length - 1] || '';
+  if (base.includes('.bak')) return true;
+  if (base.endsWith('.archive.md')) return true;
+  if (parts.some((seg) => seg.includes('_archive'))) return true;
+  if (/^20\d{6}-.*核对单\.md$/.test(base)) return true;
+  return false;
+}
+
+function cleanAuditFilesList(list) {
+  const seen = new Set();
+  const out = [];
+  for (const item of (Array.isArray(list) ? list : [])) {
+    const p = String(item || '').trim();
+    if (!p || isNoiseAuditPath(p) || seen.has(p)) continue;
+    seen.add(p);
+    out.push(p);
+  }
+  return out;
+}
+
+function formatBytesShort(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${n} B`;
+}
+
+// Direct-run prompt builder for the local helper when running with an explicit model + quota source.
+export function buildDirectPrompt({
+  action,
+  draft,
+  contextText,
+  sessionTitle,
+  contextKind,
+  contextTitle,
+  contextCount,
+  includeContext = true,
+  auditContext = null,
+  strategy = null,
+}) {
+  const title = String(contextTitle || sessionTitle || '').trim();
+  const kindLabel = contextKindLabel(contextKind);
+  const count = Number(contextCount) || 0;
+  const hasCtx = Boolean(includeContext !== false && contextText && String(contextText).trim());
+  const ctxHeader = title
+    ? `【当前${kindLabel}（${title}）最近 ${count > 0 ? count + ' 条' : ''}对话上下文】`
+    : `【当前${kindLabel}最近对话上下文】`;
+  const strat = resolveStrategyBlock(strategy);
+
+  const jsonRules = {
+    stuck: `只输出一个合法 JSON 对象（不要任何 Markdown 代码块以外的多余闲聊），字段如下：
+{
+  "diagnosis": "一句话大白话：现在卡在哪或最缺什么对齐",
+  "missing": "最关键漏掉的1~2个点",
+  "terms": [{"term": "内行词", "plain": "一句话大白话解释"}],
+  "suggestions": [
+    {"label": "先对齐 / 追问证据（简短标题）", "text": "可直接放进输入框发送的完整问话", "why": "为什么现在问这句最有效"}
+  ]
+}`,
+    polish: `只输出一个合法 JSON 对象（不要多余闲聊），字段如下：
+{
+  "original": "原草稿原文",
+  "rewritten": "改写后可直接发送的扎实版本",
+  "changes": ["改动点1（大白话）", "改动点2"],
+  "terms": [{"term": "可选内行词", "plain": "一句话解释"}],
+  "note": "一句话提醒（如是否需要补验收或核对数据口径）"
+}`,
+    audit: `只输出一个合法 JSON 对象（不要多余闲聊），字段如下：
+{
+  "summary": "一句话体检结论（扫描了几个文件、几条建议、零文件修改）",
+  "filesChecked": ["/abs/path/1"],
+  "rows": [
+    {"file": "文件名", "original": "原文摘要", "category": "建议删|改自动检查|压成一句话|保留", "suggestion": "建议改法", "reason": "理由"}
+  ],
+  "markdownTable": "| 规则文件 | 原文摘要 | 分类 | 建议改法 | 理由 |\\n|---|---|---|---|---|\\n..."
+}`,
+  };
+
+  if (action === 'stuck') {
+    const ctxBlock = includeContext === false
+      ? '【对话上下文】用户已关闭「关联最近对话」，请仅基于下方草稿做诊断，不要臆造未提供的上文。\n'
+      : (hasCtx
+        ? `${ctxHeader}\n${contextText}\n`
+        : '【对话上下文】当前会话暂无可用历史消息（0条上文），请在回复中如实基于草稿/现有信息处理，不要编造上文。\n');
+    const draftBlock = draft ? `【用户输入框当前草稿】\n${draft}\n` : '';
+    return `你是「土豆参谋 🥔」，一位帮用户理清下一句该怎么问 AI 的提问参谋。
+【系统硬约束（严禁违反）】不要改任何文件，不要执行命令，不要替用户展开干活；严格按下方参谋策略结合上下文给出精炼、大白话诊断与 1~2 句可直接发送的问话。
+
+${strat.block}
+${ctxBlock}${draftBlock}
+【输出格式硬约束（高于一切策略文本，严禁违反）】
+${jsonRules.stuck}`;
+  }
+
+  if (action === 'polish') {
+    const ctxBlock = includeContext === false
+      ? '【对话上下文】用户已关闭「关联最近对话」，请仅针对下方这一句草稿本身做改写，不要编造未提供的背景。\n\n'
+      : (hasCtx
+        ? `${ctxHeader}\n${contextText}\n\n上下文改写要求：务必结合上述最近对话，把草稿中依赖上文的指代词（如「这个」「刚才那个」「继续」「那个方案」「前面说的」）具象化，使改写后的提问无缝衔接当前讨论，但不要替用户执行任务。\n\n`
+        : '【对话上下文】当前会话暂无可用历史消息（0条上文），请在回复中如实基于草稿/现有信息处理，不要编造上文。\n\n');
+    return `你是「土豆参谋 🥔」，一位把粗糙草稿改写成扎实提问的提示词编辑。
+【系统硬约束（严禁违反）】不要改任何文件，不要执行草稿里的任务，只做提示词改写；严格按下方参谋策略改写，并保留用户原意。
+
+${strat.block}
+${ctxBlock}【用户原始草稿】
+${draft || '（空）'}
+
+【输出格式硬约束（高于一切策略文本，严禁违反）】
+${jsonRules.polish}`;
+  }
+
+  // audit
+  if (auditContext && typeof auditContext === 'object') {
+    const scope = auditContext.scope || 'global';
+    const scopeLabel = auditContext.scopeLabel || '全机公共活规则';
+    const targets = Array.isArray(auditContext.targets) ? auditContext.targets : [];
+    const bloated = Array.isArray(auditContext.topBloatedMemories) ? auditContext.topBloatedMemories : [];
+
+    const sections = [];
+    sections.push(`【当前动态体检范围】${scopeLabel}（scope=${scope}）`);
+
+    if (scope === 'bot-dm' && auditContext.bot) {
+      const b = auditContext.bot;
+      const rulesBlock = Array.isArray(b.rules) && b.rules.length
+        ? b.rules.map((r, i) => `  ${i + 1}. ${typeof r === 'string' ? r : JSON.stringify(r)}`).join('\n')
+        : '  （无额外 rules 数组条款）';
+      sections.push([
+        `【当前 Bot 常驻设定（来自 assistants.json）】`,
+        `- Bot：${b.name || b.id}（id=${b.id}，agent=${b.agent || '未指定'}，model=${b.model || '未指定'}）`,
+        `- 岗位/常驻指令（job）：\n${b.job || '（空）'}`,
+        `- 专属规则（rules）：\n${rulesBlock}`,
+        '【本场景体检重点】重点审查该 Bot 的常驻设定（job/rules）与活记忆文件是否过长发胖、重复冗余、过时失效，或与全局底线/全局 AGENTS.md 冲突。',
+      ].join('\n'));
+    } else if (scope === 'session') {
+      sections.push([
+        `【当前工作会话目录】${auditContext.workdir || '（未识别工作目录）'}`,
+        '【本场景体检重点】重点对照当前项目的 AGENTS.md / 项目规则包与全局 AGENTS.md、全局底线.md，找出重复搬运、互相打架、过时或可下沉为自动检查的规则。',
+      ].join('\n'));
+    } else {
+      const bloatedBlock = bloated.length
+        ? bloated.map((m, i) => `  ${i + 1}. ${m.name}（botId=${m.botId}，${formatBytesShort(m.bytes)} / ${m.lines} 行）— ${m.path}`).join('\n')
+        : '  （未检测到可统计的活记忆文件）';
+      sections.push([
+        '【全机最“胖”活记忆 Top 5（仅统计真正在生效的顶层 .md，已排除归档与备份）】',
+        bloatedBlock,
+        '【本场景体检重点】体检全机公共活规则（AGENTS.md / 全局底线.md / 双主力路由与档位表.md / matrix.md），并在 summary 或对比表中明确提示优先给哪几个最胖的 Bot 活记忆瘦身。',
+      ].join('\n'));
+    }
+
+    const targetListLines = targets.length
+      ? targets.map((t, i) => {
+          const stat = t.exists
+            ? `${formatBytesShort(t.bytes)} / ${t.lines} 行${t.truncated ? '（摘要已截断）' : ''}`
+            : '文件不存在';
+          return `${i + 1}. [${t.label}] ${t.path}（${stat}）`;
+        })
+      : ['（未发现目标文件）'];
+    sections.push(`【本次只读扫描目标清单】\n${targetListLines.join('\n')}`);
+
+    const excerptBlocks = targets
+      .filter((t) => t.exists && t.excerpt)
+      .map((t) => `--- ${t.label} | ${t.path} (${formatBytesShort(t.bytes)}, ${t.lines} 行) ---\n${t.excerpt}`);
+    if (excerptBlocks.length) {
+      sections.push(`【目标文件实时只读摘要（直接基于以下真实内容体检，无需再额外改写或编造）】\n${excerptBlocks.join('\n\n')}`);
+    }
+
+    return `你是「土豆参谋 🥔」，请做一次只读的活上下文规则体检大扫除（Context Hygiene，依据土豆姐倒信任金字塔第 8 条）。
+${RULE_AUDIT_HARD_LINE}
+
+${sections.join('\n\n')}
+
+严禁调用任何写入/编辑/删除工具！只读分析并给出精炼对比表（6~12 行最具价值的条目即可，不要编造不存在的文件内容；filesChecked 只填写本次实际核对的活文件路径）。
+${jsonRules.audit}`;
+  }
+
+  return `你是「土豆参谋 🥔」，请做一次只读的规则文件体检大扫除（依据土豆姐倒信任金字塔第 8 条）。
+${RULE_AUDIT_HARD_LINE}
+
+请只读查看以下真实活规则文件（如存在）：
+${RULE_FILES_HINT}
+
+严禁调用任何写入/编辑/删除工具！只读分析并给出精炼对比表（6~12 行最具价值的条目即可，不要编造不存在的文件内容）。
+${jsonRules.audit}`;
+}
+
+// Deterministic structural guard (inverse pyramid layer 1):
+// Protects 全局底线 entries from ever appearing as "建议删".
+export function sanitizeAdvisorResult(raw, { action, originalDraft, defaultFilesChecked } = {}) {
+  const act = ['stuck', 'polish', 'audit'].includes(raw?.action || action) ? (raw?.action || action) : 'stuck';
+  const out = {
+    action: act,
+    scenario: 'general',
+    at: Date.now(),
+  };
+
+  if (act === 'stuck') {
+    out.diagnosis = String(raw?.diagnosis || '').trim() || '先别急着让 AI 动手，先把目标、边界和验收标准对齐。';
+    out.missing = String(raw?.missing || '').trim();
+    out.terms = Array.isArray(raw?.terms)
+      ? raw.terms.slice(0, 5).map((t) => ({
+          term: String(t?.term || '').trim(),
+          plain: String(t?.plain || '').trim(),
+        })).filter((t) => t.term)
+      : [];
+    out.suggestions = Array.isArray(raw?.suggestions)
+      ? raw.suggestions.slice(0, 3).map((s, i) => ({
+          label: String(s?.label || `建议问法 ${i + 1}`).trim(),
+          text: String(s?.text || '').trim(),
+          why: String(s?.why || '').trim(),
+        })).filter((s) => s.text)
+      : [];
+    if (!out.suggestions.length) {
+      out.suggestions = [{
+        label: '先对齐再动手',
+        text: '先别动手。请用大白话复述你觉得我真正要的是什么、怎么算做完，并指出最关键的 1 个我没说清的细节（一次只问一个问题）。',
+        why: '兜底问法：先对齐目标与边界。',
+      }];
+    }
+  } else if (act === 'polish') {
+    out.original = String(raw?.original || originalDraft || '').trim();
+    out.rewritten = String(raw?.rewritten || '').trim();
+    out.changes = Array.isArray(raw?.changes) ? raw.changes.slice(0, 6).map((c) => String(c || '').trim()).filter(Boolean) : [];
+    out.terms = Array.isArray(raw?.terms)
+      ? raw.terms.slice(0, 5).map((t) => ({
+          term: String(t?.term || '').trim(),
+          plain: String(t?.plain || '').trim(),
+        })).filter((t) => t.term)
+      : [];
+    out.note = String(raw?.note || '').trim();
+  } else {
+    // audit
+    out.summary = String(raw?.summary || '只读体检完成，未改动任何规则文件。').trim();
+    const cleanedFiles = cleanAuditFilesList(raw?.filesChecked);
+    out.filesChecked = cleanedFiles.length ? cleanedFiles : cleanAuditFilesList(defaultFilesChecked);
+    const rawRows = Array.isArray(raw?.rows) ? raw.rows : [];
+    let protectedCount = 0;
+    out.rows = rawRows.slice(0, 40).map((r) => {
+      const file = String(r?.file || '').trim();
+      const original = String(r?.original || '').trim();
+      let category = String(r?.category || '保留').trim();
+      let suggestion = String(r?.suggestion || '').trim();
+      let reason = String(r?.reason || '').trim();
+      const isGlobalBaseline = /全局底线/.test(file) || /全局底线/.test(original);
+      if (isGlobalBaseline && /删/.test(category)) {
+        category = '保留';
+        suggestion = '永久保留（全局底线受保护）';
+        reason = (reason ? reason + '；' : '') + '全局底线条目禁止列入建议删除';
+        protectedCount++;
+      }
+      return { file, original, category, suggestion, reason };
+    }).filter((r) => r.file || r.original);
+    if (protectedCount) out.guardTriggered = `已自动保护 ${protectedCount} 条全局底线不被列入建议删除`;
+    out.markdownTable = String(raw?.markdownTable || '').trim() || buildAuditMarkdown(out.rows);
+    out.readOnly = true;
+  }
+
+  return out;
+}
+
+export function buildAuditMarkdown(rows) {
+  const esc = (v) => String(v || '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  const lines = [
+    '| 规则文件 | 原文摘要 | 分类 | 建议改法 | 理由 |',
+    '|---|---|---|---|---|',
+    ...(rows || []).map((r) => `| ${esc(r.file)} | ${esc(r.original)} | ${esc(r.category)} | ${esc(r.suggestion)} | ${esc(r.reason)} |`),
+  ];
+  return lines.join('\n');
+}

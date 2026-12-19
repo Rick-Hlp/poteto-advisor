@@ -1,0 +1,15 @@
+{
+  "name": "poteto-advisor",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "description": "Mira 右栏「土豆参谋 🥔」插件（实时抓框、会话/Bot/频道模型自动继承与抽屉切换、默认10条上文；入口在右侧栏）",
+  "license": "MIT",
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "helper": "node helper/advisor-helper.mjs",
+    "helper:install": "node helper/install.mjs",
+    "helper:uninstall": "node helper/install.mjs --uninstall",
+    "test": "node test/unit.test.mjs"
+  }
+}

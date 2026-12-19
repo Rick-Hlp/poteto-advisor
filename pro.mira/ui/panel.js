@@ -1,0 +1,2785 @@
+// Poteto Advisor Mira right-rail panel (v0.5.0).
+// Strict cross-session isolation, manual draft preservation with conflict resolution,
+// empty/duplicate rewrite guards, live undo conflict checks, global model search,
+// keyboard-safe DOM updates, truthful clipboard fallback, and light/dark contrast sync.
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    app: $('app'),
+    mascotWrap: $('mascotWrap'),
+    mascotImg: $('mascotImg'),
+    helperPill: $('helperPill'),
+    bindingBar: $('bindingBar'),
+    bindDot: $('bindDot'),
+    bindText: $('bindText'),
+    ctxToggleWrap: $('ctxToggleWrap'),
+    ctxToggle: $('ctxToggle'),
+    ctxToggleLabel: $('ctxToggleLabel'),
+    btnRefresh: $('btnRefresh'),
+    draftDirtyTag: $('draftDirtyTag'),
+    btnReadDraft: $('btnReadDraft'),
+    btnClearDraft: $('btnClearDraft'),
+    draftBox: $('draftBox'),
+    draftConflictBar: $('draftConflictBar'),
+    draftConflictText: $('draftConflictText'),
+    draftConflictPreview: $('draftConflictPreview'),
+    btnKeepDirtyDraft: $('btnKeepDirtyDraft'),
+    btnToggleMainPreview: $('btnToggleMainPreview'),
+    btnUseMainDraft: $('btnUseMainDraft'),
+    btnStuck: $('btnStuck'),
+    btnPolish: $('btnPolish'),
+    busyBar: $('busyBar'),
+    busyText: $('busyText'),
+    busyTimer: $('busyTimer'),
+    btnCancelWait: $('btnCancelWait'),
+    errorWrap: $('errorWrap'),
+    errorBar: $('errorBar'),
+    errorActions: $('errorActions'),
+    btnRetryAction: $('btnRetryAction'),
+    btnSwitchModelFromErr: $('btnSwitchModelFromErr'),
+    crossSessionBar: $('crossSessionBar'),
+    crossSessionText: $('crossSessionText'),
+    btnDismissCross: $('btnDismissCross'),
+    offlineBar: $('offlineBar'),
+    btnReconnect: $('btnReconnect'),
+    btnToggleHelp: $('btnToggleHelp'),
+    offlineHelp: $('offlineHelp'),
+    manualCopyBar: $('manualCopyBar'),
+    manualCopyText: $('manualCopyText'),
+    btnCloseManualCopy: $('btnCloseManualCopy'),
+    btnAudit: $('btnAudit'),
+    auditBtnLabel: $('auditBtnLabel'),
+    auditScopeHint: $('auditScopeHint'),
+    strategyPicker: $('strategyPicker'),
+    btnStrategyTrigger: $('btnStrategyTrigger'),
+    strategyCurrentName: $('strategyCurrentName'),
+    strategyMenu: $('strategyMenu'),
+    strategyOptions: $('strategyOptions'),
+    btnOpenStrategyDirMenu: $('btnOpenStrategyDirMenu'),
+    strategyFallbackNote: $('strategyFallbackNote'),
+    modelCard: $('modelCard'),
+    modelSummaryBtn: $('modelSummaryBtn'),
+    modelSummaryText: $('modelSummaryText'),
+    modelSummaryAction: $('modelSummaryAction'),
+    modelModeTabs: $('modelModeTabs'),
+    modeScopeHint: $('modeScopeHint'),
+    defaultModeCard: $('defaultModeCard'),
+    defaultModelTitle: $('defaultModelTitle'),
+    defaultModelSub: $('defaultModelSub'),
+    btnGoCustomFromDefault: $('btnGoCustomFromDefault'),
+    followModeCard: $('followModeCard'),
+    followModelTitle: $('followModelTitle'),
+    followSourceBadge: $('followSourceBadge'),
+    followModelSub: $('followModelSub'),
+    customModeBox: $('customModeBox'),
+    customSelectedHint: $('customSelectedHint'),
+    btnPinDefault: $('btnPinDefault'),
+    agentPills: $('agentPills'),
+    modelSearchInput: $('modelSearchInput'),
+    modelSearchHint: $('modelSearchHint'),
+    modelList: $('modelList'),
+    quotaControl: $('quotaControl'),
+    effortRow: $('effortRow'),
+    effortPills: $('effortPills'),
+    resultArea: $('resultArea'),
+  };
+
+  const AUTO_MODEL_VALUE = '__auto__';
+  const LEGACY_SESSION_VALUE = '__session__';
+  const DEFAULT_STRATEGY_ID = '土豆姐（默认）';
+  const HB_OFFLINE_MS = 40000;
+  const DEFAULT_CONTEXT_LIMIT = 10;
+  const STATUS_TOOLTIP = '土豆参谋 · 改草稿 / 想下一句';
+  const STATUS_THROTTLE_MS = 2200;
+  const VALID_MODES = ['default', 'follow', 'custom'];
+  const MODE_SCOPE_HINTS = {
+    default: '固定模型：跨会话保存使用',
+    follow: '跟随当前：自动继承当前窗口模型',
+    custom: '临时选择：本次测试选用，可随时设为固定模型',
+  };
+  const EFFORT_LABELS = {
+    low: '省额',
+    medium: '标准',
+    high: '深度',
+    max: '极深',
+    ultra: '极深',
+    xhigh: '极深',
+  };
+  const DEFAULT_PREFERRED_KEYS = [
+    'antigravity::gemini-4-neon',
+    'codex::gpt-5.4',
+    'claude::claude-sonnet-4-6',
+    'antigravity::gemini-3-flash',
+    'antigravity::gemini-2.5-flash',
+    'codex::gpt-5.4-mini',
+  ];
+  const RECOMMENDED_IDS = [
+    'gemini-4-neon',
+    'gemini-3-flash',
+    'gemini-2.5-flash',
+    'gpt-5.4-mini',
+    'gpt-5.4',
+    'claude-sonnet',
+    'claude-opus',
+    'swe-2.1',
+  ];
+  const ACTION_LABELS = {
+    stuck: '卡壳诊断',
+    polish: '草稿改写',
+    audit: '规则体检',
+  };
+  const KIND_LABELS = {
+    dm: '私聊',
+    group: '群聊',
+    general: '大厅',
+    session: '会话',
+  };
+
+  const state = {
+    initialized: false,
+    helperOnline: false,
+    helperInfo: null,
+    lastHbSeq: -1,
+    lastHbAt: 0,
+    lastHbSeenLocalAt: 0,
+    catalog: null,
+    activeContext: null,
+    strategies: [{ id: DEFAULT_STRATEGY_ID, name: DEFAULT_STRATEGY_ID, fallback: true }],
+    strategyDir: '/Users/rick/个人沉淀/库/参谋策略',
+    selectedStrategy: DEFAULT_STRATEGY_ID,
+    strategyFallbackNotice: '',
+    strategyMenuOpen: false,
+    modelMode: 'default',
+    pinnedDefault: { key: '', quota: 'local', effort: 'medium' },
+    followQuota: 'local',
+    followEffort: '',
+    selectedModel: '',
+    selectedQuota: 'local',
+    selectedEffort: 'medium',
+    modelDrawerOpen: false,
+    modelFilterAgent: 'recommended',
+    modelSearch: '',
+    includeContext: true,
+    contextLimit: DEFAULT_CONTEXT_LIMIT,
+    busy: false,
+    busyStartedAt: 0,
+    busyTimerId: null,
+    pendingRequest: null,
+    cancelledReqIds: new Set(),
+    suppressedPolls: [],
+    lastAction: '',
+    activeErrorMsg: '',
+    activeErrorTone: '',
+    crossSessionMsg: '',
+    crossSessionTargetKey: '',
+    offlineHelpOpen: false,
+    lastResult: null,
+    lastResultId: '',
+    resultsByTarget: new Map(),
+    draftStore: new Map(),
+    conflictPreviewOpen: false,
+    undoByTarget: new Map(),
+    undoClearedAtByTarget: new Map(),
+    undoConflict: null,
+    originalExpandedById: new Set(),
+    changesExpandedById: new Set(),
+    auditFilesOpenById: new Set(),
+    sideBySideById: new Set(),
+    sessionInfo: null,
+    sdkBound: false,
+    lastTargetKey: '',
+    lastStatusAt: 0,
+    lastStatusShort: '',
+    lastStrategyOptionsSig: '',
+    lastAgentPillsSig: '',
+    lastModelListSig: '',
+    lastQuotaSig: '',
+    polling: false,
+    writingComposer: false,
+  };
+
+  const hasSpace = typeof window.space !== 'undefined' && window.space;
+
+  function normText(s) {
+    return String(s || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function hasFn(obj, name) {
+    return Boolean(obj && typeof obj[name] === 'function');
+  }
+
+  function setAttr(node, k, v) {
+    if (hasFn(node, 'setAttribute')) node.setAttribute(k, v);
+  }
+
+  function safeFocus(node) {
+    if (hasFn(node, 'focus')) {
+      try { node.focus(); } catch (_) { /* ignore focus errors */ }
+    }
+  }
+
+  function makeTargetKey(kind, targetId, title) {
+    if (!kind || kind === 'none') return 'none';
+    return `${kind}:${targetId || title || ''}`;
+  }
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function wrapBreakable(str) {
+    return esc(str).replace(/(\/|::)/g, '$1<wbr>');
+  }
+
+  // Mira's sandbox space.ui.toast() / status() may return undefined synchronously.
+  function safePromise(maybePromise) {
+    if (maybePromise && typeof maybePromise.then === 'function') {
+      return maybePromise.catch(() => null);
+    }
+    return Promise.resolve(maybePromise);
+  }
+
+  function toast(msg) {
+    if (!hasSpace || !space.ui || !hasFn(space.ui, 'toast')) return;
+    try {
+      safePromise(space.ui.toast(String(msg || '')));
+    } catch (_) { /* ignore toast errors */ }
+  }
+
+  function updateHostStatus(shortText, force) {
+    if (!hasSpace || !space.ui || !hasFn(space.ui, 'status')) return;
+    const text = String(shortText || '土豆参谋');
+    const now = Date.now();
+    if (!force && text === state.lastStatusShort && now - state.lastStatusAt < STATUS_THROTTLE_MS) return;
+    if (!force && now - state.lastStatusAt < STATUS_THROTTLE_MS) return;
+    state.lastStatusShort = text;
+    state.lastStatusAt = now;
+    try {
+      safePromise(space.ui.status(text, STATUS_TOOLTIP));
+    } catch (_) { /* ignore status errors */ }
+  }
+
+  function parseColorLuminance(color) {
+    if (!color || color === 'transparent') return null;
+    const raw = String(color).trim();
+    const rgbMatch = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)$/i.exec(raw);
+    if (rgbMatch) {
+      const alpha = rgbMatch[4] !== undefined ? Number(rgbMatch[4]) : 1;
+      if (alpha === 0) return null;
+      return (0.2126 * Number(rgbMatch[1]) + 0.7152 * Number(rgbMatch[2]) + 0.0722 * Number(rgbMatch[3])) / 255;
+    }
+    const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(raw);
+    if (hexMatch) {
+      const h = hexMatch[1].length === 3
+        ? hexMatch[1].split('').map((c) => c + c).join('')
+        : hexMatch[1];
+      const r = Number('0x' + h.slice(0, 2));
+      const g = Number('0x' + h.slice(2, 4));
+      const b = Number('0x' + h.slice(4, 6));
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    }
+    return null;
+  }
+
+  function syncThemeContrast() {
+    if (typeof window.getComputedStyle !== 'function') return;
+    const docEl = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!docEl || !docEl.dataset) return;
+    const body = document.body || docEl;
+    try {
+      const bodyStyle = window.getComputedStyle(body);
+      const rootStyle = window.getComputedStyle(docEl);
+      const bgVar = rootStyle && hasFn(rootStyle, 'getPropertyValue')
+        ? rootStyle.getPropertyValue('--background').trim()
+        : '';
+      const lum = parseColorLuminance(bgVar)
+        ?? parseColorLuminance(bodyStyle && bodyStyle.backgroundColor)
+        ?? parseColorLuminance(rootStyle && rootStyle.backgroundColor);
+      if (lum !== null) {
+        docEl.dataset.paTheme = lum < 0.4 ? 'dark' : 'light';
+      }
+    } catch (_) { /* ignore style probe failure */ }
+  }
+
+  function getPanelWidth() {
+    if (el.app && typeof el.app.clientWidth === 'number' && el.app.clientWidth > 0) {
+      return el.app.clientWidth;
+    }
+    if (typeof window.innerWidth === 'number' && window.innerWidth > 0) {
+      return window.innerWidth;
+    }
+    return 360;
+  }
+
+  function refreshHistoryBanner() {
+    const show = Boolean(state.lastResult && (state.busy || state.activeErrorMsg));
+    const banner = $('historyBanner');
+    if (banner && banner.classList) {
+      banner.classList.toggle('hidden', !show);
+    }
+  }
+
+  function setError(msg, tone, opts) {
+    const text = msg ? String(msg) : '';
+    const resolvedTone = tone === 'info' ? 'info' : 'error';
+    state.activeErrorMsg = text;
+    state.activeErrorTone = text ? resolvedTone : '';
+
+    if (!text) {
+      el.errorBar.className = 'error-bar hidden';
+      el.errorBar.textContent = '';
+      if (el.errorWrap) el.errorWrap.className = 'error-wrap hidden';
+      if (el.errorActions && el.errorActions.classList) el.errorActions.classList.add('hidden');
+      refreshHistoryBanner();
+      return;
+    }
+
+    el.errorBar.textContent = text;
+    el.errorBar.className = resolvedTone === 'info' ? 'info-bar' : 'error-bar';
+    if (el.errorWrap) {
+      el.errorWrap.className = resolvedTone === 'info' ? 'error-wrap is-info' : 'error-wrap is-error';
+    }
+    const showActions = Boolean(opts && opts.showActions);
+    if (el.errorActions && el.errorActions.classList) {
+      el.errorActions.classList.toggle('hidden', !showActions);
+    }
+    if (el.btnRetryAction) {
+      el.btnRetryAction.disabled = !state.lastAction;
+    }
+    refreshHistoryBanner();
+  }
+
+  function stopBusyTimer() {
+    if (state.busyTimerId !== null) {
+      clearInterval(state.busyTimerId);
+      state.busyTimerId = null;
+    }
+  }
+
+  function updateBusyTimerLabel() {
+    if (!el.busyTimer || !state.busyStartedAt) return;
+    const elapsed = Math.max(0, (Date.now() - state.busyStartedAt) / 1000);
+    el.busyTimer.textContent = `${elapsed.toFixed(1)}s`;
+  }
+
+  function setBusy(on, text) {
+    state.busy = Boolean(on);
+    if (el.mascotWrap && el.mascotWrap.classList) {
+      el.mascotWrap.classList.toggle('thinking', state.busy);
+    }
+    el.btnStuck.disabled = state.busy;
+    el.btnPolish.disabled = state.busy;
+    el.btnAudit.disabled = state.busy;
+    if (state.busy) {
+      state.busyStartedAt = Date.now();
+      if (el.busyText) el.busyText.textContent = text || '土豆姐正在琢磨…';
+      updateBusyTimerLabel();
+      stopBusyTimer();
+      state.busyTimerId = setInterval(updateBusyTimerLabel, 200);
+      if (el.busyBar && el.busyBar.classList) el.busyBar.classList.remove('hidden');
+      updateHostStatus('思考中…', true);
+    } else {
+      stopBusyTimer();
+      state.busyStartedAt = 0;
+      if (el.busyBar && el.busyBar.classList) el.busyBar.classList.add('hidden');
+      updateHostStatus(state.helperOnline ? '在线' : '未连接', false);
+    }
+    refreshHistoryBanner();
+  }
+
+  function showCrossSessionNotice(msg, targetKey) {
+    state.crossSessionMsg = msg || '';
+    state.crossSessionTargetKey = state.crossSessionMsg ? (targetKey || '') : '';
+    if (!el.crossSessionBar || !el.crossSessionText) return;
+    el.crossSessionText.textContent = state.crossSessionMsg;
+    if (el.crossSessionBar.classList) {
+      el.crossSessionBar.classList.toggle('hidden', !state.crossSessionMsg);
+    }
+  }
+
+  function showManualCopy(text) {
+    if (!el.manualCopyBar || !el.manualCopyText) return;
+    el.manualCopyText.value = String(text || '');
+    if (el.manualCopyBar.classList) el.manualCopyBar.classList.remove('hidden');
+    safeFocus(el.manualCopyText);
+    if (hasFn(el.manualCopyText, 'select')) {
+      try { el.manualCopyText.select(); } catch (_) { /* ignore select error */ }
+    }
+  }
+
+  function hideManualCopy() {
+    if (el.manualCopyBar && el.manualCopyBar.classList) {
+      el.manualCopyBar.classList.add('hidden');
+    }
+    if (el.manualCopyText) el.manualCopyText.value = '';
+  }
+
+  function refreshSdkBound() {
+    try {
+      state.sdkBound = Boolean(hasSpace && space.session && hasFn(space.session, 'bound') && space.session.bound());
+    } catch (_) {
+      state.sdkBound = false;
+    }
+    return state.sdkBound;
+  }
+
+  function effectiveBinding() {
+    const ctx = state.helperOnline && state.activeContext && state.activeContext.kind && state.activeContext.kind !== 'none'
+      ? state.activeContext
+      : null;
+
+    if (ctx) {
+      const label = KIND_LABELS[ctx.kind] || '窗口';
+      const title = ctx.title || ctx.targetId || '当前窗口';
+      return {
+        kind: ctx.kind,
+        kindLabel: label,
+        title,
+        targetId: ctx.targetId || '',
+        targetKey: makeTargetKey(ctx.kind, ctx.targetId, title),
+        composerKind: ctx.composerKind || '',
+        draftText: typeof ctx.draftText === 'string' ? ctx.draftText : '',
+        draftWhere: ctx.draftWhere || `${label} · ${title}`,
+        inheritedModel: ctx.inheritedModel || null,
+        contextCount: typeof ctx.contextCount === 'number' ? Math.max(0, Math.min(10, ctx.contextCount)) : null,
+        workdir: ctx.workdir || '',
+        isChat: ctx.kind === 'dm' || ctx.kind === 'group' || ctx.kind === 'general',
+        source: 'helper',
+      };
+    }
+
+    if (refreshSdkBound()) {
+      const title = (state.sessionInfo && (state.sessionInfo.title || state.sessionInfo.agent)) || '当前工作会话';
+      const tid = (state.sessionInfo && state.sessionInfo.sessionKey) || title;
+      return {
+        kind: 'session',
+        kindLabel: '会话',
+        title,
+        targetId: tid,
+        targetKey: makeTargetKey('session', tid, title),
+        composerKind: '会话输入框',
+        draftText: '',
+        draftWhere: `会话 · ${title}`,
+        inheritedModel: null,
+        contextCount: null,
+        workdir: (state.sessionInfo && state.sessionInfo.workdir) || '',
+        isChat: false,
+        source: 'sdk',
+      };
+    }
+
+    return {
+      kind: 'none',
+      kindLabel: '',
+      title: '',
+      targetId: '',
+      targetKey: 'none',
+      composerKind: '',
+      draftText: '',
+      draftWhere: '',
+      inheritedModel: null,
+      contextCount: null,
+      workdir: '',
+      isChat: false,
+      source: 'none',
+    };
+  }
+
+  function isMiraBotBinding(b, activeCtx) {
+    const id = String((activeCtx && activeCtx.assistantId) || '').trim().toLowerCase();
+    const peerUid = String((activeCtx && activeCtx.peerUid) || '').trim().toLowerCase();
+    const name = String((activeCtx && activeCtx.assistantName) || (b && b.title) || '').trim();
+    return id === 'matrix' || peerUid === 'ai-matrix' || /^mira\s*bot$/i.test(name);
+  }
+
+  function currentAuditMeta(b) {
+    if (b.kind === 'session') {
+      const name = b.title || '当前项目';
+      return {
+        btnLabel: '体检本项目规则',
+        scopeShort: `工作会话「${name}」`,
+        scopeHint: `范围：工作会话「${name}」· 零文件改动`,
+      };
+    }
+    if (b.kind === 'dm' && !isMiraBotBinding(b, state.activeContext)) {
+      const name = b.title || '当前 Bot';
+      return {
+        btnLabel: '体检该 Bot 规则',
+        scopeShort: `Bot 私聊「${name}」`,
+        scopeHint: `范围：Bot 私聊「${name}」· 零文件改动`,
+      };
+    }
+    return {
+      btnLabel: '体检公共规则',
+      scopeShort: '全机公共活规则',
+      scopeHint: '范围：全机公共活规则 · 零文件改动',
+    };
+  }
+
+  function getDraftEntry(targetKey) {
+    const key = targetKey || 'none';
+    let entry = state.draftStore.get(key);
+    if (!entry) {
+      entry = { text: '', dirty: false, cleared: false, conflict: null, lastLive: '' };
+      state.draftStore.set(key, entry);
+    }
+    return entry;
+  }
+
+  async function storageGet(key) {
+    if (!hasSpace || !space.storage) return null;
+    try {
+      const r = await space.storage.get(key);
+      return r && typeof r === 'object' && 'value' in r ? r.value : r;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function storageSet(key, value) {
+    if (!hasSpace || !space.storage) return;
+    try {
+      await safePromise(space.storage.set(key, value));
+    } catch (_) { /* ignore */ }
+  }
+
+  async function storageRemove(key) {
+    if (!hasSpace || !space.storage) return;
+    try {
+      await safePromise(space.storage.remove(key));
+    } catch (_) { /* ignore */ }
+  }
+
+  function persistDraftStore() {
+    const out = {};
+    let count = 0;
+    for (const [k, v] of state.draftStore.entries()) {
+      if (!v || !v.dirty) continue;
+      out[k] = {
+        text: String(v.text || ''),
+        dirty: true,
+        lastLive: String(v.lastLive || ''),
+      };
+      count += 1;
+      if (count >= 30) break;
+    }
+    return storageSet('ui.drafts', out);
+  }
+
+  async function persistUndoStore() {
+    const out = {};
+    let latest = null;
+    let count = 0;
+    for (const [k, rec] of state.undoByTarget.entries()) {
+      if (!rec || typeof rec.text !== 'string') continue;
+      out[k] = rec;
+      if (!latest || (rec.at || 0) >= (latest.at || 0)) latest = rec;
+      count += 1;
+      if (count >= 20) break;
+    }
+    await storageSet('undo.byTarget', out);
+    if (latest) return storageSet('undo.draft', latest);
+    return storageRemove('undo.draft');
+  }
+
+  function getUndoForBinding(b) {
+    if (!b) return null;
+    const direct = state.undoByTarget.get(b.targetKey);
+    if (direct && typeof direct.text === 'string') return direct;
+    if (b.targetId) {
+      for (const rec of state.undoByTarget.values()) {
+        if (rec && rec.targetId && rec.targetId === b.targetId && typeof rec.text === 'string') return rec;
+      }
+    }
+    return null;
+  }
+
+  function renderDraftDirtyTag() {
+    const b = effectiveBinding();
+    const entry = getDraftEntry(b.targetKey);
+    if (el.draftDirtyTag && el.draftDirtyTag.classList) {
+      el.draftDirtyTag.classList.toggle('hidden', !entry.dirty);
+    }
+  }
+
+  function renderDraftConflictBar() {
+    if (!el.draftConflictBar) return;
+    const b = effectiveBinding();
+    const entry = getDraftEntry(b.targetKey);
+    const hasConflict = Boolean(entry.dirty && entry.conflict && typeof entry.conflict.mainText === 'string');
+    if (el.draftConflictBar.classList) {
+      el.draftConflictBar.classList.toggle('hidden', !hasConflict);
+    }
+    if (!hasConflict) {
+      state.conflictPreviewOpen = false;
+      if (el.draftConflictPreview && el.draftConflictPreview.classList) {
+        el.draftConflictPreview.classList.add('hidden');
+      }
+      return;
+    }
+    const isOfflineConflict = entry.conflict.label === '离线草稿';
+    if (el.draftConflictText) {
+      el.draftConflictText.textContent = isOfflineConflict
+        ? '检测到你在离线期间另有一份手改草稿，请选择保留当前手改稿或采用离线草稿'
+        : '主输入框内容已变化，已保留你的手改稿。';
+    }
+    if (el.draftConflictPreview) {
+      el.draftConflictPreview.textContent = entry.conflict.mainText;
+      if (el.draftConflictPreview.classList) {
+        el.draftConflictPreview.classList.toggle('hidden', !state.conflictPreviewOpen);
+      }
+    }
+    if (el.btnToggleMainPreview) {
+      el.btnToggleMainPreview.textContent = isOfflineConflict
+        ? (state.conflictPreviewOpen ? '收起离线草稿' : '查看离线草稿')
+        : (state.conflictPreviewOpen ? '收起主框内容' : '查看主框内容');
+      setAttr(el.btnToggleMainPreview, 'aria-expanded', String(state.conflictPreviewOpen));
+    }
+    if (el.btnUseMainDraft) {
+      el.btnUseMainDraft.textContent = isOfflineConflict ? '采用离线草稿' : '采用主框内容';
+    }
+  }
+
+  function updatePrimaryEmphasis() {
+    const hasText = Boolean(String(el.draftBox.value || '').trim());
+    if (el.btnStuck && el.btnStuck.classList) {
+      el.btnStuck.classList.toggle('is-emphasized', !hasText);
+    }
+    if (el.btnPolish && el.btnPolish.classList) {
+      el.btnPolish.classList.toggle('is-emphasized', hasText);
+    }
+  }
+
+  function updateHeartbeatStatus(hb) {
+    const now = Date.now();
+    if (hb && typeof hb === 'object') {
+      const seq = typeof hb.seq === 'number' ? hb.seq : -1;
+      const at = typeof hb.at === 'number' ? hb.at : 0;
+      const changed = (seq !== -1 && seq !== state.lastHbSeq) || (at > 0 && at !== state.lastHbAt);
+      if (changed) {
+        state.lastHbSeq = seq;
+        state.lastHbAt = at;
+        state.lastHbSeenLocalAt = now;
+      } else if (state.lastHbSeenLocalAt === 0 && at > 0 && Math.abs(now - at) < 120000) {
+        state.lastHbSeq = seq;
+        state.lastHbAt = at;
+        state.lastHbSeenLocalAt = now;
+      }
+      state.helperInfo = hb;
+    }
+    state.helperOnline = state.lastHbSeenLocalAt > 0 && (now - state.lastHbSeenLocalAt < HB_OFFLINE_MS);
+    return state.helperOnline;
+  }
+
+  function renderOfflineBar() {
+    if (!el.offlineBar || !el.offlineBar.classList) return;
+    const show = Boolean(state.initialized && !state.helperOnline);
+    el.offlineBar.classList.toggle('hidden', !show);
+    if (el.offlineHelp && el.offlineHelp.classList) {
+      el.offlineHelp.classList.toggle('hidden', !(show && state.offlineHelpOpen));
+    }
+    if (el.btnToggleHelp) {
+      setAttr(el.btnToggleHelp, 'aria-expanded', String(Boolean(show && state.offlineHelpOpen)));
+    }
+  }
+
+  function renderAuditEntry(b) {
+    const meta = currentAuditMeta(b);
+    if (el.auditBtnLabel) el.auditBtnLabel.textContent = meta.btnLabel;
+    if (el.auditScopeHint) el.auditScopeHint.textContent = meta.scopeHint;
+  }
+
+  function renderBindingBar() {
+    const b = effectiveBinding();
+    if (el.bindingBar && el.bindingBar.dataset) el.bindingBar.dataset.kind = b.kind;
+    if (el.ctxToggle) el.ctxToggle.checked = state.includeContext;
+    if (el.ctxToggleWrap && el.ctxToggleWrap.classList) {
+      el.ctxToggleWrap.classList.toggle('active', state.includeContext);
+    }
+
+    if (b.kind !== 'none') {
+      el.bindText.textContent = `${b.kindLabel} · ${b.title}`;
+      el.bindText.title = `当前已自动绑定 ${b.kindLabel}「${b.title}」`;
+    } else if (!state.helperOnline) {
+      el.bindText.textContent = '仅本地编辑 · 启动本机助手自动绑定';
+      el.bindText.title = el.bindText.textContent;
+    } else {
+      el.bindText.textContent = '点击任意会话、Bot 私聊或频道自动绑定';
+      el.bindText.title = el.bindText.textContent;
+    }
+
+    if (el.ctxToggleLabel) {
+      if (b.contextCount === 0) el.ctxToggleLabel.textContent = '暂无上文';
+      else if (typeof b.contextCount === 'number' && b.contextCount > 0) el.ctxToggleLabel.textContent = `带${b.contextCount}条上文`;
+      else el.ctxToggleLabel.textContent = `带${state.contextLimit}条上文`;
+    }
+
+    renderAuditEntry(b);
+    renderDraftDirtyTag();
+    renderDraftConflictBar();
+    updatePrimaryEmphasis();
+    renderOfflineBar();
+    renderModelSummaryAndDrawer();
+  }
+
+  function renderEmptyState() {
+    el.resultArea.innerHTML = `
+      <div class="empty-state" id="emptyState">
+        <div class="empty-title">准备就绪 · 只回填不发送</div>
+        <p id="emptyDesc">点「我现在该问什么」可结合上文诊断；写了草稿点「帮我改这句话」对比回填。</p>
+      </div>
+    `;
+  }
+
+  function carryOverOfflineDraft(b) {
+    if (!b || b.targetKey === 'none') return;
+    const offlineEntry = state.draftStore.get('none');
+    if (!offlineEntry || !offlineEntry.dirty || !String(offlineEntry.text || '').trim()) return;
+    const nextEntry = getDraftEntry(b.targetKey);
+    const incoming = typeof b.draftText === 'string' ? b.draftText : '';
+    if (!nextEntry.dirty) {
+      if (!incoming.trim()) {
+        nextEntry.text = offlineEntry.text;
+        nextEntry.dirty = true;
+        nextEntry.cleared = false;
+        nextEntry.conflict = null;
+        nextEntry.lastLive = incoming;
+      } else if (normText(incoming) !== normText(offlineEntry.text)) {
+        nextEntry.text = offlineEntry.text;
+        nextEntry.dirty = true;
+        nextEntry.cleared = false;
+        nextEntry.conflict = { mainText: incoming };
+        nextEntry.lastLive = incoming;
+      } else {
+        nextEntry.text = incoming;
+        nextEntry.dirty = false;
+        nextEntry.cleared = false;
+        nextEntry.conflict = null;
+        nextEntry.lastLive = incoming;
+      }
+      el.draftBox.value = nextEntry.text;
+    } else if (normText(nextEntry.text) !== normText(offlineEntry.text)) {
+      nextEntry.conflict = { mainText: offlineEntry.text, label: '离线草稿' };
+    }
+    state.draftStore.delete('none');
+    persistDraftStore();
+  }
+
+  function syncLiveDraftFromContext(b, targetSwitched) {
+    const entry = getDraftEntry(b.targetKey);
+    if (!state.helperOnline) {
+      if (targetSwitched || el.draftBox.value !== entry.text) {
+        el.draftBox.value = entry.text;
+      }
+      renderDraftDirtyTag();
+      renderDraftConflictBar();
+      updatePrimaryEmphasis();
+      return;
+    }
+
+    const incoming = typeof b.draftText === 'string' ? b.draftText : '';
+    const focused = document.activeElement === el.draftBox;
+
+    // Never silently overwrite manual edits on blur, poll, switch, or reconnect.
+    if (entry.dirty) {
+      if (el.draftBox.value !== entry.text) el.draftBox.value = entry.text;
+      if (incoming !== entry.lastLive) {
+        entry.lastLive = incoming;
+        const hasOfflineConflict = Boolean(entry.conflict && entry.conflict.label === '离线草稿');
+        if (!hasOfflineConflict) {
+          if (normText(incoming) === normText(entry.text)) {
+            entry.dirty = false;
+            entry.conflict = null;
+            persistDraftStore();
+          } else if (incoming.trim()) {
+            entry.conflict = { mainText: incoming };
+          }
+        }
+      }
+      renderDraftDirtyTag();
+      renderDraftConflictBar();
+      updatePrimaryEmphasis();
+      return;
+    }
+
+    if (entry.cleared) {
+      if (targetSwitched) {
+        entry.lastLive = incoming;
+        el.draftBox.value = '';
+      } else if (incoming !== entry.lastLive) {
+        if (incoming.trim() !== '') {
+          entry.cleared = false;
+          entry.text = incoming;
+          entry.lastLive = incoming;
+          el.draftBox.value = incoming;
+        } else {
+          entry.lastLive = incoming;
+        }
+      }
+      renderDraftDirtyTag();
+      renderDraftConflictBar();
+      updatePrimaryEmphasis();
+      return;
+    }
+
+    if (targetSwitched) {
+      entry.lastLive = incoming;
+      entry.text = incoming;
+      el.draftBox.value = incoming;
+    } else if (incoming !== entry.lastLive) {
+      entry.lastLive = incoming;
+      if (!focused) {
+        entry.text = incoming;
+        if (normText(el.draftBox.value) !== normText(incoming) || incoming === '') {
+          el.draftBox.value = incoming;
+        }
+      }
+    }
+    renderDraftDirtyTag();
+    renderDraftConflictBar();
+    updatePrimaryEmphasis();
+  }
+
+  function handleTargetSwitch(b, prevTargetKey) {
+    setError('');
+    state.undoConflict = null;
+    state.conflictPreviewOpen = false;
+    if (state.crossSessionTargetKey && b.targetKey === state.crossSessionTargetKey) {
+      showCrossSessionNotice('');
+    }
+    if (prevTargetKey === 'none' && b.targetKey !== 'none') {
+      carryOverOfflineDraft(b);
+    }
+    syncLiveDraftFromContext(b, true);
+
+    const cached = state.resultsByTarget.get(b.targetKey) || null;
+    if (cached) {
+      state.lastResult = cached;
+      renderResult(cached);
+    } else {
+      state.lastResult = null;
+      renderEmptyState();
+    }
+  }
+
+  // Request-response RPC over plugin storage to local helper.
+  async function helperCall(op, args, timeoutMs) {
+    if (!hasSpace) throw new Error('未连接到 Mira 插件运行环境');
+    const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+    await storageSet('q.' + id, { op, args: args || {}, at: Date.now() });
+    const deadline = Date.now() + (timeoutMs || 15000);
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 220));
+      const res = await storageGet('r.' + id);
+      if (res && typeof res === 'object') {
+        await storageRemove('r.' + id);
+        if (res.ok) return res.data;
+        const err = new Error(res.err || '助手执行失败');
+        err.code = res.code || 'error';
+        if (typeof res.currentText === 'string') err.currentText = res.currentText;
+        else if (res.details && typeof res.details.currentText === 'string') err.currentText = res.details.currentText;
+        if (res.details) err.details = res.details;
+        throw err;
+      }
+    }
+    await storageRemove('q.' + id);
+    const err = new Error('本机助手响应超时，请稍后重试');
+    err.code = 'timeout';
+    throw err;
+  }
+
+  async function copyText(text) {
+    const val = String(text || '');
+    if (!val) return { ok: false };
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && hasFn(navigator.clipboard, 'writeText')) {
+        await navigator.clipboard.writeText(val);
+        hideManualCopy();
+        toast('已复制到剪贴板，手动粘贴进输入框即可');
+        return { ok: true };
+      }
+    } catch (_) { /* fallback below */ }
+
+    let ok = false;
+    if (typeof document !== 'undefined' && hasFn(document, 'createElement') && document.body && hasFn(document.body, 'appendChild')) {
+      const ta = document.createElement('textarea');
+      ta.value = val;
+      if (ta.style) {
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+      }
+      document.body.appendChild(ta);
+      safeFocus(ta);
+      if (hasFn(ta, 'select')) {
+        try { ta.select(); } catch (_) { /* ignore */ }
+      }
+      try { ok = hasFn(document, 'execCommand') ? Boolean(document.execCommand('copy')) : false; } catch (_) { ok = false; }
+      if (hasFn(document.body, 'removeChild')) document.body.removeChild(ta);
+    }
+
+    if (ok) {
+      hideManualCopy();
+      toast('已复制到剪贴板');
+      return { ok: true };
+    }
+    showManualCopy(val);
+    toast('自动复制失败，请手动全选下方内容复制');
+    return { ok: false };
+  }
+
+  function renderHelperStatus() {
+    if (state.helperOnline) {
+      el.helperPill.className = 'status-dot status-online';
+      el.helperPill.textContent = '在线';
+      el.helperPill.title = '本机助手在线：实时抓取输入框、自动继承模型、支持回填与撤销';
+      updateHostStatus('在线', false);
+    } else {
+      el.helperPill.className = 'status-dot status-offline';
+      el.helperPill.textContent = '未连接';
+      el.helperPill.title = '本机助手未连接：抓稿与回填已暂停，可先编辑草稿';
+      updateHostStatus('未连接', false);
+    }
+    renderBindingBar();
+    if (state.lastResult) renderResult(state.lastResult);
+  }
+
+  function isRecommendedModel(m, inh) {
+    if (!m) return false;
+    if (inh && inh.key && m.key === inh.key) return true;
+    const hay = `${m.modelId || ''} ${m.label || ''}`.toLowerCase();
+    return RECOMMENDED_IDS.some((p) => hay.includes(p));
+  }
+
+  function orderModelsWithRecommendedFirst(models, inh) {
+    return [...models].sort((a, b) => {
+      const ar = isRecommendedModel(a, inh) ? 1 : 0;
+      const br = isRecommendedModel(b, inh) ? 1 : 0;
+      if (ar !== br) return br - ar;
+      const ab = a.isByok ? 1 : 0;
+      const bb = b.isByok ? 1 : 0;
+      if (ab !== bb) return ab - bb;
+      return 0;
+    });
+  }
+
+  function formatEffortLabel(eff) {
+    return EFFORT_LABELS[eff] || eff || '';
+  }
+
+  function getCatalogModels() {
+    return (state.catalog && Array.isArray(state.catalog.models)) ? state.catalog.models : [];
+  }
+
+  function pickRecommendedDefaultModel(models) {
+    const list = Array.isArray(models) ? models : getCatalogModels();
+    if (!list.length) return null;
+    for (const k of DEFAULT_PREFERRED_KEYS) {
+      const hit = list.find((m) => m.key === k);
+      if (hit) return hit;
+    }
+    return list.find((m) => !m.isByok) || list[0];
+  }
+
+  function findModelByKey(key) {
+    if (!key) return null;
+    return getCatalogModels().find((m) => m.key === key) || null;
+  }
+
+  function findModelForInherited(inh) {
+    if (!inh) return null;
+    const models = getCatalogModels();
+    if (!models.length) return null;
+    if (inh.key) {
+      const byKey = models.find((m) => m.key === inh.key);
+      if (byKey) return byKey;
+    }
+    if (inh.agent && inh.modelId) {
+      const exact = models.find((m) => m.agent === inh.agent && m.modelId === inh.modelId);
+      if (exact) return exact;
+    }
+    if (inh.modelId) {
+      return models.find((m) => m.modelId === inh.modelId) || null;
+    }
+    return null;
+  }
+
+  function resolveEffortForModel(modelObj, preferredEffort, isFollow) {
+    const allowed = modelObj && Array.isArray(modelObj.efforts) ? modelObj.efforts : [];
+    if (!allowed.length) return '';
+    let eff = String(preferredEffort || '').trim();
+    if (isFollow && (eff === 'max' || eff === 'ultra' || eff === 'xhigh')) {
+      if (allowed.includes('medium')) eff = 'medium';
+      else if (allowed.includes('low')) eff = 'low';
+    }
+    if (eff && allowed.includes(eff)) return eff;
+    if (allowed.includes('medium')) return 'medium';
+    if (allowed.includes('low')) return 'low';
+    return modelObj.defaultEffort || allowed[0] || '';
+  }
+
+  function getActiveQuotaForMode(mode) {
+    if (mode === 'default') return (state.pinnedDefault && state.pinnedDefault.quota) || 'local';
+    if (mode === 'follow') return state.followQuota || 'local';
+    return state.selectedQuota || 'local';
+  }
+
+  function setActiveQuotaForMode(mode, quotaId) {
+    const val = quotaId || 'local';
+    if (mode === 'default') {
+      state.pinnedDefault = { ...(state.pinnedDefault || {}), quota: val };
+    } else if (mode === 'follow') {
+      state.followQuota = val;
+    } else {
+      state.selectedQuota = val;
+    }
+  }
+
+  function setActiveEffortForMode(mode, effortVal) {
+    const val = effortVal || 'medium';
+    if (mode === 'default') {
+      state.pinnedDefault = { ...(state.pinnedDefault || {}), effort: val };
+    } else if (mode === 'follow') {
+      state.followEffort = val;
+    } else {
+      state.selectedEffort = val;
+    }
+  }
+
+  function resolveActiveModelConfig(b) {
+    const mode = VALID_MODES.includes(state.modelMode) ? state.modelMode : 'default';
+    const models = getCatalogModels();
+    const inh = b.inheritedModel || null;
+
+    if (mode === 'follow') {
+      const modelObj = findModelForInherited(inh);
+      const effort = resolveEffortForModel(modelObj, state.followEffort || (inh && inh.effort) || 'medium', true);
+      return {
+        mode,
+        modelObj,
+        inh,
+        quota: getActiveQuotaForMode('follow'),
+        effort,
+        isInherited: true,
+        isCustomPinned: false,
+      };
+    }
+
+    if (mode === 'custom') {
+      const chosen = findModelByKey(state.selectedModel);
+      const modelObj = chosen || pickRecommendedDefaultModel(models);
+      const effort = resolveEffortForModel(modelObj, state.selectedEffort || 'medium', false);
+      return {
+        mode,
+        modelObj,
+        inh,
+        quota: getActiveQuotaForMode('custom'),
+        effort,
+        isInherited: !modelObj,
+        isCustomPinned: false,
+      };
+    }
+
+    const pinnedKey = state.pinnedDefault && state.pinnedDefault.key;
+    const pinnedHit = findModelByKey(pinnedKey);
+    const modelObj = pinnedHit || pickRecommendedDefaultModel(models);
+    const effort = resolveEffortForModel(modelObj, (state.pinnedDefault && state.pinnedDefault.effort) || 'medium', false);
+    return {
+      mode: 'default',
+      modelObj,
+      inh,
+      quota: getActiveQuotaForMode('default'),
+      effort,
+      isInherited: !modelObj,
+      isCustomPinned: Boolean(pinnedHit),
+    };
+  }
+
+  function renderCatalog() {
+    const models = getCatalogModels();
+    if (state.selectedModel && !models.some((m) => m.key === state.selectedModel)) {
+      state.selectedModel = '';
+    }
+    if (!state.selectedModel && models.length) {
+      const def = pickRecommendedDefaultModel(models);
+      if (def) state.selectedModel = def.key;
+    }
+    renderModelSummaryAndDrawer();
+  }
+
+  function resolveQuotaContext(cfg, b) {
+    const sources = (state.catalog && Array.isArray(state.catalog.quotaSources) && state.catalog.quotaSources.length)
+      ? state.catalog.quotaSources
+      : [{ id: 'local', label: '自有账号 / BYOK', shortLabel: '自有账号', available: true }];
+
+    if (cfg.mode === 'follow' && !state.helperOnline && b.kind === 'session') {
+      return { mode: 'static', staticText: '跟随会话额度', shortLabel: '跟随会话', activeQuotaId: 'local', sources: [] };
+    }
+
+    const isByok = cfg.modelObj ? Boolean(cfg.modelObj.isByok) : Boolean(cfg.inh && cfg.inh.isByok);
+    if (isByok) {
+      setActiveQuotaForMode(cfg.mode, 'local');
+      return { mode: 'static', staticText: '自有账号 / BYOK（锁定）', shortLabel: '自有账号', activeQuotaId: 'local', sources: [] };
+    }
+
+    const available = sources.filter((q) => q.available);
+    let activeId = cfg.quota;
+    if (!available.some((q) => q.id === activeId)) {
+      activeId = available[0] ? available[0].id : 'local';
+      setActiveQuotaForMode(cfg.mode, activeId);
+    }
+    const activeObj = available.find((q) => q.id === activeId) || available[0] || { id: 'local', shortLabel: '自有账号' };
+
+    if (available.length <= 1) {
+      return {
+        mode: 'static',
+        staticText: activeObj.shortLabel || activeObj.label || '自有账号',
+        shortLabel: activeObj.shortLabel || '自有账号',
+        activeQuotaId: activeObj.id,
+        sources: available,
+      };
+    }
+
+    return {
+      mode: 'pills',
+      staticText: '',
+      shortLabel: activeObj.shortLabel || activeObj.label || '自有账号',
+      activeQuotaId: activeObj.id,
+      sources: available,
+    };
+  }
+
+  function renderModelSummaryAndDrawer() {
+    const b = effectiveBinding();
+    const cfg = resolveActiveModelConfig(b);
+    const quotaCtx = resolveQuotaContext(cfg, b);
+    const inh = cfg.inh;
+
+    if (!state.helperOnline) {
+      el.modelSummaryText.textContent = '本机助手未连接（仅本地编辑）';
+    } else {
+      const modePrefix = cfg.mode === 'follow' ? '跟随当前' : (cfg.mode === 'custom' ? '临时选择' : '固定模型');
+      let modelNamePart = '正在加载…';
+      if (cfg.mode === 'follow') {
+        modelNamePart = (inh && inh.label) || (cfg.modelObj && cfg.modelObj.label) || '自动继承';
+      } else if (cfg.modelObj) {
+        modelNamePart = cfg.modelObj.label;
+      } else if (inh && inh.label) {
+        modelNamePart = inh.label;
+      }
+      const effTag = cfg.effort ? formatEffortLabel(cfg.effort) : '';
+      const summaryParts = [modePrefix, modelNamePart, quotaCtx.shortLabel];
+      if (effTag) summaryParts.push(effTag);
+      el.modelSummaryText.textContent = '下次使用：' + summaryParts.join(' · ');
+    }
+
+    el.modelSummaryAction.textContent = state.modelDrawerOpen ? '收起' : '切换';
+    if (el.modelCard && el.modelCard.classList) el.modelCard.classList.toggle('is-open', state.modelDrawerOpen);
+    setAttr(el.modelSummaryBtn, 'aria-expanded', String(state.modelDrawerOpen));
+
+    el.modelModeTabs.querySelectorAll('[data-mode]').forEach((btn) => {
+      if (btn && btn.dataset) btn.classList.toggle('active', btn.dataset.mode === cfg.mode);
+    });
+    if (el.modeScopeHint) {
+      el.modeScopeHint.textContent = MODE_SCOPE_HINTS[cfg.mode] || MODE_SCOPE_HINTS.default;
+    }
+    el.defaultModeCard.classList.toggle('hidden', cfg.mode !== 'default');
+    el.followModeCard.classList.toggle('hidden', cfg.mode !== 'follow');
+    el.customModeBox.classList.toggle('hidden', cfg.mode !== 'custom');
+
+    if (cfg.mode === 'default') {
+      el.defaultModelTitle.textContent = cfg.modelObj
+        ? `${cfg.modelObj.agentLabel} · ${cfg.modelObj.label}`
+        : (state.helperOnline ? '正在加载推荐主力模型…' : '本机助手未连接（仅本地编辑）');
+      el.defaultModelSub.textContent = cfg.isCustomPinned
+        ? '已固定 · 跨会话保存使用，可在「临时选择」中更换'
+        : '开箱推荐主力均衡模型 · 可在「临时选择」中设为固定模型';
+    }
+
+    if (cfg.mode === 'follow') {
+      el.followModelTitle.textContent = inh && inh.label
+        ? `${inh.sourceLabel} · ${inh.label}`
+        : '自动继承当前窗口模型';
+      el.followSourceBadge.textContent = (inh && inh.sourceLabel) || '自动';
+      el.followModelSub.textContent = inh && inh.label
+        ? (cfg.modelObj ? `${cfg.modelObj.agentLabel} · 支持本机直跑` : '将自动继承当前窗口模型')
+        : '自动跟随当前会话 / Bot / 频道默认模型';
+    }
+
+    const allModels = getCatalogModels();
+    if (cfg.mode === 'custom') {
+      const agentMap = new Map();
+      for (const m of allModels) {
+        if (!agentMap.has(m.agent)) agentMap.set(m.agent, m.agentLabel || m.agent);
+      }
+      const filterTabs = [
+        { id: 'recommended', label: '推荐' },
+        { id: 'all', label: `全部(${allModels.length})` },
+        ...[...agentMap.entries()].map(([id, label]) => ({ id, label })),
+      ];
+      if (!filterTabs.some((t) => t.id === state.modelFilterAgent)) {
+        state.modelFilterAgent = 'recommended';
+      }
+
+      const pillsSig = filterTabs.map((t) => `${t.id}:${t.label}:${t.id === state.modelFilterAgent ? 1 : 0}`).join('|');
+      if (pillsSig !== state.lastAgentPillsSig) {
+        state.lastAgentPillsSig = pillsSig;
+        el.agentPills.innerHTML = filterTabs
+          .map((t) => `<button type="button" class="agent-pill${t.id === state.modelFilterAgent ? ' active' : ''}" data-agent-filter="${esc(t.id)}">${esc(t.label)}</button>`)
+          .join('');
+        el.agentPills.querySelectorAll('[data-agent-filter]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.modelFilterAgent = (btn && btn.dataset && btn.dataset.agentFilter) || 'recommended';
+            renderModelSummaryAndDrawer();
+          });
+        });
+      }
+
+      const q = state.modelSearch.trim().toLowerCase();
+      let filteredByTab = allModels;
+      if (state.modelFilterAgent === 'recommended') {
+        const rec = allModels.filter((m) => isRecommendedModel(m, inh));
+        filteredByTab = rec.length ? rec : allModels.slice(0, 8);
+      } else if (state.modelFilterAgent !== 'all') {
+        filteredByTab = allModels.filter((m) => m.agent === state.modelFilterAgent);
+      }
+
+      let filtered = filteredByTab;
+      let outsideMatches = false;
+      if (q) {
+        const matchFn = (m) => `${m.label} ${m.modelId} ${m.agentLabel} ${m.providerName || ''}`.toLowerCase().includes(q);
+        // Global search across ALL catalog models regardless of active filter tab.
+        filtered = allModels.filter(matchFn);
+        if (state.modelFilterAgent !== 'all') {
+          const tabKeys = new Set(filteredByTab.filter(matchFn).map((m) => m.key));
+          outsideMatches = filtered.some((m) => !tabKeys.has(m.key));
+        }
+      }
+      if (el.modelSearchHint && el.modelSearchHint.classList) {
+        const showSearchHint = Boolean(q && state.modelFilterAgent !== 'all' && filtered.length > 0);
+        el.modelSearchHint.classList.toggle('hidden', !showSearchHint);
+        if (showSearchHint) {
+          el.modelSearchHint.textContent = outsideMatches
+            ? `全局搜索结果（跨全部模型，共 ${filtered.length} 项）`
+            : `全局搜索结果（共 ${filtered.length} 项）`;
+        }
+      }
+
+      const ordered = orderModelsWithRecommendedFirst(filtered, inh);
+      const activeKey = cfg.modelObj ? cfg.modelObj.key : state.selectedModel;
+      const listSig = !allModels.length
+        ? `empty:${state.helperOnline ? 1 : 0}`
+        : !ordered.length
+          ? `nomatch:${q}`
+          : ordered.map((m) => `${m.key}:${m.key === activeKey ? 1 : 0}:${m.byokBalance || ''}`).join('|');
+
+      if (listSig !== state.lastModelListSig) {
+        state.lastModelListSig = listSig;
+        if (!allModels.length) {
+          el.modelList.innerHTML = `<div class="model-list-empty">${state.helperOnline ? '正在加载可用模型目录…' : '本机助手未连接，连接后可选择全部模型'}</div>`;
+        } else if (!ordered.length) {
+          el.modelList.innerHTML = '<div class="model-list-empty">没有匹配的模型，换个关键词试试</div>';
+        } else {
+          el.modelList.innerHTML = ordered.map((m) => {
+            const active = m.key === activeKey;
+            const meta = m.isByok
+              ? (m.byokBalance || m.providerName || 'BYOK')
+              : m.agentLabel;
+            return `
+              <button type="button" class="model-opt${active ? ' active' : ''}" data-model-key="${esc(m.key)}">
+                <span class="model-opt-main">
+                  <span class="model-opt-name">${wrapBreakable(m.label)}</span>
+                </span>
+                <span class="model-opt-meta">${esc(meta)}</span>
+              </button>
+            `;
+          }).join('');
+          el.modelList.querySelectorAll('[data-model-key]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const key = (btn && btn.dataset && btn.dataset.modelKey) || '';
+              state.selectedModel = key;
+              const picked = findModelByKey(key);
+              if (picked) {
+                state.selectedEffort = resolveEffortForModel(picked, state.selectedEffort || 'medium', false);
+              }
+              renderModelSummaryAndDrawer();
+              savePrefs();
+            });
+          });
+        }
+      }
+
+      const isAlreadyPinned = Boolean(
+        cfg.modelObj
+        && state.pinnedDefault
+        && state.pinnedDefault.key === cfg.modelObj.key
+        && state.pinnedDefault.quota === quotaCtx.activeQuotaId
+        && state.pinnedDefault.effort === (cfg.effort || 'medium'),
+      );
+      el.customSelectedHint.textContent = cfg.modelObj
+        ? `已选：${cfg.modelObj.label}`
+        : '请在上方点选模型';
+      el.btnPinDefault.disabled = !cfg.modelObj || isAlreadyPinned;
+      el.btnPinDefault.textContent = isAlreadyPinned ? '已固定' : '设为固定模型';
+    }
+
+    const quotaSig = quotaCtx.mode === 'static'
+      ? `static:${cfg.mode}:${quotaCtx.staticText}`
+      : `${cfg.mode}:` + quotaCtx.sources.map((s) => `${s.id}:${s.shortLabel || s.label}:${s.id === quotaCtx.activeQuotaId ? 1 : 0}`).join('|');
+
+    if (quotaSig !== state.lastQuotaSig) {
+      state.lastQuotaSig = quotaSig;
+      if (quotaCtx.mode === 'static') {
+        el.quotaControl.innerHTML = `<span class="quota-static">${esc(quotaCtx.staticText)}</span>`;
+      } else {
+        el.quotaControl.innerHTML = quotaCtx.sources.map((src) => `
+          <button type="button" class="mini-pill${src.id === quotaCtx.activeQuotaId ? ' active' : ''}" data-quota-id="${esc(src.id)}">${esc(src.shortLabel || src.label)}</button>
+        `).join('');
+        el.quotaControl.querySelectorAll('[data-quota-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const liveMode = VALID_MODES.includes(state.modelMode) ? state.modelMode : 'default';
+            setActiveQuotaForMode(liveMode, (btn && btn.dataset && btn.dataset.quotaId) || 'local');
+            renderModelSummaryAndDrawer();
+            savePrefs();
+          });
+        });
+      }
+    }
+
+    const efforts = (cfg.modelObj && Array.isArray(cfg.modelObj.efforts)) ? cfg.modelObj.efforts : [];
+    const hasEffort = efforts.length > 0;
+    el.effortRow.classList.toggle('hidden', !hasEffort);
+    if (hasEffort) {
+      const validEff = cfg.effort;
+      setActiveEffortForMode(cfg.mode, validEff);
+      Array.from(el.effortPills.querySelectorAll('.mini-pill')).forEach((btn) => {
+        if (!btn || !btn.dataset) return;
+        const eff = btn.dataset.eff;
+        const ok = efforts.includes(eff);
+        btn.classList.toggle('hidden', !ok);
+        btn.classList.toggle('active', eff === validEff);
+      });
+    }
+  }
+
+  async function savePrefs() {
+    await storageSet('ui.prefs', {
+      modelMode: state.modelMode,
+      pinnedDefault: state.pinnedDefault,
+      followQuota: state.followQuota,
+      followEffort: state.followEffort,
+      selectedModel: state.selectedModel,
+      selectedQuota: state.selectedQuota,
+      selectedEffort: state.selectedEffort,
+      selectedStrategy: state.selectedStrategy,
+      includeContext: state.includeContext,
+      contextLimit: state.contextLimit,
+    });
+  }
+
+  async function loadPrefs() {
+    const p = await storageGet('ui.prefs');
+    if (p && typeof p === 'object') {
+      if (typeof p.modelMode === 'string' && VALID_MODES.includes(p.modelMode)) {
+        state.modelMode = p.modelMode;
+      } else if (typeof p.selectedModel === 'string' && p.selectedModel && p.selectedModel !== AUTO_MODEL_VALUE && p.selectedModel !== LEGACY_SESSION_VALUE) {
+        state.modelMode = 'custom';
+      } else {
+        state.modelMode = 'default';
+      }
+
+      if (p.pinnedDefault && typeof p.pinnedDefault === 'object') {
+        state.pinnedDefault = {
+          key: typeof p.pinnedDefault.key === 'string' ? p.pinnedDefault.key : '',
+          quota: typeof p.pinnedDefault.quota === 'string' ? p.pinnedDefault.quota : 'local',
+          effort: typeof p.pinnedDefault.effort === 'string' ? p.pinnedDefault.effort : 'medium',
+        };
+      }
+      if (typeof p.followQuota === 'string') state.followQuota = p.followQuota;
+      if (typeof p.followEffort === 'string') state.followEffort = p.followEffort;
+
+      if (typeof p.selectedModel === 'string' && p.selectedModel !== AUTO_MODEL_VALUE && p.selectedModel !== LEGACY_SESSION_VALUE) {
+        state.selectedModel = p.selectedModel;
+      }
+      if (typeof p.selectedQuota === 'string') state.selectedQuota = p.selectedQuota;
+      if (typeof p.selectedEffort === 'string') state.selectedEffort = p.selectedEffort;
+      if (typeof p.selectedStrategy === 'string' && p.selectedStrategy.trim()) {
+        state.selectedStrategy = p.selectedStrategy.trim();
+      }
+      if (typeof p.includeContext === 'boolean') state.includeContext = p.includeContext;
+      if (typeof p.contextLimit === 'number' && p.contextLimit >= 1 && p.contextLimit <= 10) {
+        state.contextLimit = p.contextLimit;
+      }
+    }
+
+    const drafts = await storageGet('ui.drafts');
+    if (drafts && typeof drafts === 'object') {
+      for (const [k, v] of Object.entries(drafts)) {
+        if (!v || typeof v !== 'object') continue;
+        state.draftStore.set(k, {
+          text: typeof v.text === 'string' ? v.text : '',
+          dirty: Boolean(v.dirty),
+          cleared: false,
+          conflict: null,
+          lastLive: typeof v.lastLive === 'string' ? v.lastLive : '',
+        });
+      }
+    }
+
+    const undoMap = await storageGet('undo.byTarget');
+    if (undoMap && typeof undoMap === 'object') {
+      for (const [k, rec] of Object.entries(undoMap)) {
+        if (rec && typeof rec.text === 'string') state.undoByTarget.set(k, rec);
+      }
+    }
+    const undo = await storageGet('undo.draft');
+    if (undo && typeof undo.text === 'string') {
+      const uKey = undo.targetKey || (undo.targetId ? `id:${undo.targetId}` : 'none');
+      if (!state.undoByTarget.has(uKey)) state.undoByTarget.set(uKey, undo);
+    }
+  }
+
+  function strategySubtitle(s) {
+    if (!s) return '外置策略 · 热读取';
+    if (s.description) return String(s.description).trim();
+    if (s.id === DEFAULT_STRATEGY_ID || s.name === DEFAULT_STRATEGY_ID) return '适用：需求模糊，先对齐目标与验收';
+    if (s.id === 'Rick方案' || s.name === 'Rick方案') return '适用：工程排查，结论先行、核对口径';
+    return '外置策略 · 热读取';
+  }
+
+  function getActiveStrategy() {
+    const list = Array.isArray(state.strategies) && state.strategies.length
+      ? state.strategies
+      : [{ id: DEFAULT_STRATEGY_ID, name: DEFAULT_STRATEGY_ID, fallback: true }];
+    const hit = list.find((s) => s && s.id === state.selectedStrategy);
+    if (hit) return hit;
+    return list.find((s) => s && s.id === DEFAULT_STRATEGY_ID) || list[0];
+  }
+
+  function applyStrategyCatalog(payload) {
+    if (!payload || typeof payload !== 'object') return;
+    if (typeof payload.dir === 'string' && payload.dir.trim()) {
+      state.strategyDir = payload.dir.trim();
+    }
+    if (Array.isArray(payload.strategies) && payload.strategies.length) {
+      state.strategies = payload.strategies;
+      if (!state.strategies.some((s) => s.id === state.selectedStrategy)) {
+        const missingName = state.selectedStrategy;
+        const fallbackId = (payload.defaultId && state.strategies.some((s) => s.id === payload.defaultId))
+          ? payload.defaultId
+          : state.strategies[0].id;
+        state.selectedStrategy = fallbackId;
+        state.strategyFallbackNotice = `原选策略「${missingName}」已不可用，已自动回退到「${fallbackId}」。`;
+      }
+    }
+    renderStrategyPicker();
+  }
+
+  function getStrategyMenuItems() {
+    const items = [];
+    if (el.strategyOptions && hasFn(el.strategyOptions, 'querySelectorAll')) {
+      items.push(...Array.from(el.strategyOptions.querySelectorAll('[data-strategy-id]')));
+    }
+    if (el.btnOpenStrategyDirMenu) items.push(el.btnOpenStrategyDirMenu);
+    return items;
+  }
+
+  function setStrategyMenuOpen(open, opts) {
+    state.strategyMenuOpen = Boolean(open);
+    if (el.strategyPicker && el.strategyPicker.classList) {
+      el.strategyPicker.classList.toggle('is-open', state.strategyMenuOpen);
+    }
+    if (el.strategyMenu && el.strategyMenu.classList) {
+      el.strategyMenu.classList.toggle('hidden', !state.strategyMenuOpen);
+    }
+    setAttr(el.btnStrategyTrigger, 'aria-expanded', String(state.strategyMenuOpen));
+    if (state.strategyMenuOpen && opts && opts.focusActive) {
+      const items = getStrategyMenuItems();
+      const activeBtn = items.find((node) => node.classList && node.classList.contains('active')) || items[0];
+      safeFocus(activeBtn);
+    } else if (!state.strategyMenuOpen && opts && opts.returnFocus) {
+      safeFocus(el.btnStrategyTrigger);
+    }
+  }
+
+  function renderStrategyPicker() {
+    const list = Array.isArray(state.strategies) && state.strategies.length
+      ? state.strategies
+      : [{ id: DEFAULT_STRATEGY_ID, name: DEFAULT_STRATEGY_ID, fallback: true }];
+    const active = getActiveStrategy();
+    if (el.strategyCurrentName) {
+      el.strategyCurrentName.textContent = active.name || DEFAULT_STRATEGY_ID;
+    }
+    if (el.btnStrategyTrigger) {
+      el.btnStrategyTrigger.title = `当前策略：${active.name || DEFAULT_STRATEGY_ID}（目录：${state.strategyDir}，修改 .md 后免重启生效）`;
+    }
+    if (el.strategyFallbackNote && el.strategyFallbackNote.classList) {
+      el.strategyFallbackNote.textContent = state.strategyFallbackNotice;
+      el.strategyFallbackNote.classList.toggle('hidden', !state.strategyFallbackNotice);
+    }
+    if (!el.strategyOptions) return;
+
+    const sig = list.map((s) => `${s.id}:${s.name}:${strategySubtitle(s)}:${s.id === active.id ? 1 : 0}`).join('|');
+    if (sig === state.lastStrategyOptionsSig) return;
+    state.lastStrategyOptionsSig = sig;
+
+    let focusedStrategyId = '';
+    let focusedDirBtn = false;
+    const prevFocus = typeof document !== 'undefined' ? document.activeElement : null;
+    if (state.strategyMenuOpen && prevFocus) {
+      if (prevFocus === el.btnOpenStrategyDirMenu) focusedDirBtn = true;
+      else if (prevFocus.dataset && prevFocus.dataset.strategyId) focusedStrategyId = prevFocus.dataset.strategyId;
+    }
+
+    el.strategyOptions.innerHTML = list.map((s) => {
+      const isAct = s.id === active.id;
+      const sub = strategySubtitle(s);
+      return `
+        <button type="button" class="strategy-opt${isAct ? ' active' : ''}" role="option" aria-selected="${isAct}" data-strategy-id="${esc(s.id)}">
+          <span class="strategy-opt-body">
+            <span class="strategy-opt-name">${esc(s.name)}</span>
+            <span class="strategy-opt-sub">${esc(sub)}</span>
+          </span>
+          <span class="strategy-opt-check">${isAct ? '✓' : ''}</span>
+        </button>
+      `;
+    }).join('');
+
+    if (hasFn(el.strategyOptions, 'querySelectorAll')) {
+      const buttons = el.strategyOptions.querySelectorAll('[data-strategy-id]');
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextId = (btn && btn.dataset && btn.dataset.strategyId) || DEFAULT_STRATEGY_ID;
+          state.selectedStrategy = nextId;
+          state.strategyFallbackNotice = '';
+          setStrategyMenuOpen(false, { returnFocus: true });
+          renderStrategyPicker();
+          savePrefs();
+          toast(`已切换策略：${nextId}`);
+        });
+      });
+      if (focusedDirBtn) {
+        safeFocus(el.btnOpenStrategyDirMenu);
+      } else if (focusedStrategyId) {
+        const match = Array.from(buttons).find((b) => b && b.dataset && b.dataset.strategyId === focusedStrategyId);
+        safeFocus(match || el.btnStrategyTrigger);
+      }
+    }
+  }
+
+  async function openStrategyDirectory() {
+    setStrategyMenuOpen(false, { returnFocus: true });
+    if (!state.helperOnline) {
+      setError(`本机助手未连接，请手动打开目录：${state.strategyDir}`, 'info');
+      return;
+    }
+    try {
+      const r = await helperCall('openStrategyDir', {}, 8000);
+      toast('已在 Finder 打开策略目录（改完 .md 直接点按钮即生效）');
+      if (r && r.dir) state.strategyDir = r.dir;
+    } catch (e) {
+      setError(e.message || `打开策略目录失败：${state.strategyDir}`, 'info');
+    }
+  }
+
+  function targetKeyFromResult(res, fallbackKey) {
+    const ex = (res && res.execution) || {};
+    if (ex.bindingKind && ex.bindingKind !== 'none') {
+      return makeTargetKey(ex.bindingKind, ex.bindingTargetId, ex.bindingTitle);
+    }
+    if (ex.bindingKind === 'none') return 'none';
+    return fallbackKey || '';
+  }
+
+  function isResultMatchedToBinding(res, b) {
+    if (!res || !b) return true;
+    const ex = res.execution || {};
+    if (!ex.bindingKind || ex.bindingKind === 'none') return true;
+    const rKey = makeTargetKey(ex.bindingKind, ex.bindingTargetId, ex.bindingTitle);
+    if (rKey !== b.targetKey) return false;
+    if (ex.bindingTargetId && b.targetId && ex.bindingTargetId !== b.targetId) return false;
+    return true;
+  }
+
+  function shouldSuppressPolledResult(latest, resTargetKey) {
+    const ex = (latest && latest.execution) || {};
+    if (ex.clientReqId && state.cancelledReqIds.has(ex.clientReqId)) return true;
+    const now = Date.now();
+    state.suppressedPolls = state.suppressedPolls.filter((s) => now < s.until);
+    return state.suppressedPolls.some((s) => (
+      s.action === latest.action
+      && (!s.targetKey || !resTargetKey || s.targetKey === resTargetKey)
+    ));
+  }
+
+  let pollTick = 0;
+  async function pollState(forceCatalog) {
+    if (!hasSpace || state.polling) return;
+    if (!forceCatalog && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    state.polling = true;
+    const wantCatalog = Boolean(forceCatalog || !state.catalog || pollTick % 30 === 0);
+    pollTick += 1;
+    try {
+      let data = {};
+      const keys = ['helper.hb', 'helper.context', 'helper.strategies', 'latest.result', 'undo.draft'];
+      if (wantCatalog) keys.splice(1, 0, 'helper.catalog');
+      try {
+        data = await space.fn('pull', { keys });
+      } catch (_) {
+        data = {
+          'helper.hb': await storageGet('helper.hb'),
+          'helper.catalog': wantCatalog ? await storageGet('helper.catalog') : undefined,
+          'helper.context': await storageGet('helper.context'),
+          'helper.strategies': await storageGet('helper.strategies'),
+          'latest.result': await storageGet('latest.result'),
+          'undo.draft': await storageGet('undo.draft'),
+        };
+      }
+
+      const wasOnline = state.helperOnline;
+      updateHeartbeatStatus(data['helper.hb']);
+
+      if (data['helper.context'] && typeof data['helper.context'] === 'object') {
+        state.activeContext = data['helper.context'];
+      }
+
+      if (data['helper.strategies'] && typeof data['helper.strategies'] === 'object') {
+        applyStrategyCatalog(data['helper.strategies']);
+      }
+
+      if (data['helper.catalog'] && (!state.catalog || data['helper.catalog'].capturedAt !== state.catalog.capturedAt)) {
+        state.catalog = data['helper.catalog'];
+        renderCatalog();
+      }
+
+      const b = effectiveBinding();
+      const prevTargetKey = state.lastTargetKey;
+      const targetSwitched = Boolean(prevTargetKey && b.targetKey !== prevTargetKey);
+      if (!prevTargetKey) {
+        state.lastTargetKey = b.targetKey;
+        if (b.targetKey !== 'none') carryOverOfflineDraft(b);
+        syncLiveDraftFromContext(b, true);
+      } else if (targetSwitched) {
+        state.lastTargetKey = b.targetKey;
+        handleTargetSwitch(b, prevTargetKey);
+      } else {
+        syncLiveDraftFromContext(b, false);
+      }
+
+      if (wasOnline !== state.helperOnline || forceCatalog) {
+        renderHelperStatus();
+      } else {
+        renderBindingBar();
+      }
+
+      if (data['undo.draft'] && typeof data['undo.draft'].text === 'string') {
+        const u = data['undo.draft'];
+        const uKey = u.targetKey || (u.targetId ? `id:${u.targetId}` : '');
+        const clearedAt = Math.max(
+          state.undoClearedAtByTarget.get(uKey) || 0,
+          u.targetId ? (state.undoClearedAtByTarget.get('id:' + u.targetId) || 0) : 0,
+        );
+        if (uKey && !state.undoByTarget.has(uKey) && (u.at || 0) > clearedAt) {
+          state.undoByTarget.set(uKey, u);
+        }
+      }
+
+      const latest = data['latest.result'];
+      if (latest && latest.id && latest.id !== state.lastResultId) {
+        state.lastResultId = latest.id;
+        const resTargetKey = targetKeyFromResult(latest, '');
+        if (shouldSuppressPolledResult(latest, resTargetKey)) {
+          return;
+        }
+        // Official reportResult omits bindingKind, so show it in the current view.
+        if (resTargetKey === '') {
+          const storageKey = b.targetKey || 'none';
+          state.resultsByTarget.set(storageKey, latest);
+          state.lastResult = latest;
+          if (state.busy && (!state.pendingRequest || state.pendingRequest.action === latest.action)) {
+            state.pendingRequest = null;
+            setBusy(false);
+          }
+          renderResult(latest);
+        } else {
+          state.resultsByTarget.set(resTargetKey, latest);
+          if (resTargetKey === b.targetKey) {
+            state.lastResult = latest;
+            if (state.busy && (!state.pendingRequest || state.pendingRequest.action === latest.action)) {
+              state.pendingRequest = null;
+              setBusy(false);
+            }
+            renderResult(latest);
+          } else if (resTargetKey !== 'none') {
+            if (state.busy && state.pendingRequest && state.pendingRequest.targetKey === resTargetKey && state.pendingRequest.action === latest.action) {
+              state.pendingRequest = null;
+              setBusy(false);
+            }
+            const ex = latest.execution || {};
+            const resTitle = ex.bindingTitle || ex.bindingTargetId || '原会话';
+            const actLabel = ACTION_LABELS[latest.action] || '分析';
+            showCrossSessionNotice(`「${resTitle}」的${actLabel}已完成 · 切回原会话查看`, resTargetKey);
+          }
+        }
+      }
+    } finally {
+      state.polling = false;
+    }
+  }
+
+  async function refreshAll() {
+    setError('');
+    await pollState(true);
+    if (state.helperOnline) {
+      try {
+        const ctx = await helperCall('activeContext', { sessionHint: state.sessionInfo || null }, 8000).catch(() => null);
+        if (ctx) {
+          state.activeContext = ctx;
+          const b = effectiveBinding();
+          const prevKey = state.lastTargetKey;
+          if (prevKey && b.targetKey !== prevKey) {
+            state.lastTargetKey = b.targetKey;
+            handleTargetSwitch(b, prevKey);
+          } else {
+            syncLiveDraftFromContext(b, false);
+          }
+        }
+        const cat = await helperCall('catalog', { force: true }, 12000).catch(() => null);
+        if (cat && cat.ok) {
+          state.catalog = cat;
+          renderCatalog();
+        }
+        const strats = await helperCall('listStrategies', {}, 8000).catch(() => null);
+        if (strats && strats.ok) {
+          applyStrategyCatalog(strats);
+        }
+        renderBindingBar();
+        toast('已同步当前窗口、策略与模型列表');
+      } catch (e) {
+        setError(e.message || '刷新失败，请稍后重试', 'info');
+      }
+    } else {
+      toast('本机助手未连接，已保留本地草稿');
+    }
+  }
+
+  async function readComposerDraft(silent) {
+    if (!state.helperOnline) {
+      if (!silent) toast('本机助手未连接，请直接在草稿框编辑');
+      return el.draftBox.value;
+    }
+    const b = effectiveBinding();
+    const entry = getDraftEntry(b.targetKey);
+    try {
+      const readArgs = { probe: Boolean(silent), preferKind: b.kind || 'auto' };
+      if (b.kind !== 'none') {
+        readArgs.expectedTargetId = b.targetId || '';
+        readArgs.expectedKind = b.kind;
+        readArgs.expectedTitle = b.title || '';
+      }
+      const r = await helperCall('readDraft', readArgs, 8000);
+      if (effectiveBinding().targetKey !== b.targetKey) return '';
+      if (r && r.found) {
+        const incoming = typeof r.text === 'string' ? r.text : '';
+        entry.lastLive = incoming;
+        if (entry.dirty) {
+          if (incoming && normText(incoming) !== normText(entry.text)) {
+            entry.conflict = { mainText: incoming };
+            state.conflictPreviewOpen = false;
+            renderDraftConflictBar();
+            if (!silent) toast('主输入框有不同内容，已保留手改稿，请在下方选择');
+          } else if (!silent) {
+            toast('已保留当前手改稿');
+          }
+          return entry.text;
+        }
+        entry.cleared = false;
+        entry.conflict = null;
+        entry.text = incoming;
+        el.draftBox.value = incoming;
+        persistDraftStore();
+        renderDraftDirtyTag();
+        renderDraftConflictBar();
+        updatePrimaryEmphasis();
+        if (!silent) toast(incoming ? `已读取「${r.bindingTitle || '主输入框'}」草稿` : '当前主输入框暂无文字');
+        return el.draftBox.value;
+      }
+      if (!silent) toast('未检测到可见主输入框');
+      return el.draftBox.value;
+    } catch (e) {
+      if (!silent && effectiveBinding().targetKey === b.targetKey) {
+        setError(e.message || '读取草稿超时，请稍后重试', 'info');
+      }
+      return el.draftBox.value;
+    }
+  }
+
+  function stopWaiting() {
+    if (!state.pendingRequest) return;
+    const req = state.pendingRequest;
+    req.cancelled = true;
+    state.cancelledReqIds.add(req.reqId);
+    if (state.cancelledReqIds.size > 200) {
+      const oldest = state.cancelledReqIds.values().next().value;
+      if (oldest !== undefined) state.cancelledReqIds.delete(oldest);
+    }
+    state.suppressedPolls.push({
+      action: req.action,
+      targetKey: req.targetKey,
+      until: Date.now() + 180000,
+    });
+    state.pendingRequest = null;
+    setBusy(false);
+    setError('已停止等待本次结果（后台如仍在运行，结果不会覆盖当前视图）', 'info');
+  }
+
+  async function runAction(action) {
+    if (state.busy) return;
+    setError('');
+    state.lastAction = action;
+
+    const b = effectiveBinding();
+    const entry = getDraftEntry(b.targetKey);
+    let draftText = String(el.draftBox.value || '').trim();
+
+    if (!entry.cleared && !draftText && b.draftText && b.draftText.trim()) {
+      draftText = b.draftText.trim();
+      entry.text = draftText;
+      el.draftBox.value = draftText;
+      updatePrimaryEmphasis();
+    }
+
+    // Respect explicit清空此处: never auto-pull main composer after user cleared locally.
+    if (!entry.cleared && (action === 'polish' || (action === 'stuck' && !state.includeContext)) && !draftText && state.helperOnline) {
+      const pulled = await readComposerDraft(true);
+      if (effectiveBinding().targetKey !== b.targetKey) return;
+      if (pulled && pulled.trim()) draftText = pulled.trim();
+    }
+
+    if (action === 'polish' && !draftText) {
+      setError('当前草稿为空。请先写一句粗糙想法，再点「帮我改这句话」（或点「我现在该问什么」结合上文诊断）。', 'info');
+      return;
+    }
+
+    if (action === 'stuck' && !state.includeContext && !draftText) {
+      setError('当前已关闭上下文且输入框为空：请先写一句想法，或打开右上角「带上下文」开关后再点「我现在该问什么」。', 'info');
+      return;
+    }
+
+    if (action === 'stuck' && state.includeContext && b.contextCount === 0 && !draftText) {
+      setError('当前草稿为空且暂无历史对话上文，请先写一句想法再点「我现在该问什么」。', 'info');
+      return;
+    }
+
+    if (!state.helperOnline) {
+      setError('本机助手未连接：请点击「重新连接」或运行 npm run helper:install 启动后再试。', 'info');
+      return;
+    }
+
+    const reqBinding = {
+      targetKey: b.targetKey,
+      targetId: b.targetId || '',
+      kind: b.kind || 'none',
+      title: b.title || '',
+      workdir: b.workdir || (state.activeContext && state.activeContext.workdir) || '',
+    };
+    const reqId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    // Clear older cancellation suppressions for the same action+target when starting a fresh run.
+    state.suppressedPolls = state.suppressedPolls.filter((s) => !(s.action === action && s.targetKey === reqBinding.targetKey));
+
+    const cfg = resolveActiveModelConfig(b);
+    const inh = b.inheritedModel;
+    const modelTag = cfg.mode === 'follow'
+      ? (inh && inh.label ? `${inh.sourceLabel} · ${inh.label}` : '自动继承模型')
+      : (cfg.modelObj ? cfg.modelObj.label : '自动继承模型');
+    const targetTag = b.kind !== 'none' ? `${b.kindLabel}「${b.title}」` : '当前窗口';
+    const activeStrat = getActiveStrategy();
+    const stratLabel = activeStrat ? activeStrat.name : DEFAULT_STRATEGY_ID;
+    const labels = {
+      stuck: `按「${stratLabel}」诊断 · ${targetTag} · ${modelTag}`,
+      polish: `按「${stratLabel}」改写 · ${targetTag} · ${modelTag}`,
+      audit: `只读体检 · ${currentAuditMeta(b).scopeShort} · ${modelTag}`,
+    };
+
+    const pending = {
+      reqId,
+      action,
+      targetKey: reqBinding.targetKey,
+      targetId: reqBinding.targetId,
+      kind: reqBinding.kind,
+      title: reqBinding.title,
+      startedAt: Date.now(),
+      cancelled: false,
+    };
+    state.pendingRequest = pending;
+    setBusy(true, labels[action]);
+
+    try {
+      const useInherit = cfg.mode === 'follow' || !cfg.modelObj;
+      const res = await helperCall('runAdvisor', {
+        action,
+        clientReqId: reqId,
+        draft: draftText,
+        respectEmptyDraft: Boolean(entry.cleared || !draftText),
+        expectedBinding: reqBinding,
+        agent: useInherit ? '' : cfg.modelObj.agent,
+        model: useInherit ? '' : cfg.modelObj.modelId,
+        effort: cfg.effort || '',
+        quotaSource: cfg.quota || 'local',
+        sessionHint: state.sessionInfo || null,
+        includeContext: state.includeContext,
+        contextLimit: state.contextLimit,
+        autoInherit: useInherit,
+        strategy: activeStrat ? activeStrat.id : DEFAULT_STRATEGY_ID,
+      }, 180000);
+
+      if (pending.cancelled) return;
+
+      const resTargetKey = targetKeyFromResult(res, reqBinding.targetKey) || reqBinding.targetKey;
+      state.lastResultId = res.id || String(Date.now());
+      state.resultsByTarget.set(resTargetKey, res);
+
+      if (state.pendingRequest && state.pendingRequest.reqId === reqId) {
+        state.pendingRequest = null;
+        setBusy(false);
+      }
+
+      const curB = effectiveBinding();
+      if (resTargetKey === curB.targetKey) {
+        state.lastResult = res;
+        state.undoConflict = null;
+        renderResult(res);
+      } else {
+        const ex = (res && res.execution) || {};
+        const resTitle = ex.bindingTitle || reqBinding.title || '原会话';
+        const actLabel = ACTION_LABELS[action] || '分析';
+        showCrossSessionNotice(`「${resTitle}」的${actLabel}已完成 · 切回原会话查看`, resTargetKey);
+      }
+    } catch (e) {
+      if (pending.cancelled) return;
+      if (state.pendingRequest && state.pendingRequest.reqId === reqId) {
+        state.pendingRequest = null;
+        setBusy(false);
+      }
+      setError(e.message || '执行失败，请稍后重试', e.code === 'timeout' ? 'info' : 'error', { showActions: true });
+    }
+  }
+
+  async function handleInsert(res, text) {
+    if (state.writingComposer) return;
+    setError('');
+    const b = effectiveBinding();
+    if (!isResultMatchedToBinding(res, b)) {
+      setError('当前结果与所在会话不一致，已拦截追加以防错贴。请切回原会话后再操作。', 'info');
+      return;
+    }
+    if (!state.helperOnline) {
+      await copyText(text);
+      return;
+    }
+    state.writingComposer = true;
+    try {
+      const r = await helperCall('insertDraft', {
+        text,
+        preferKind: b.kind || 'auto',
+        expectedTargetId: b.targetId || '',
+        expectedKind: b.kind || 'none',
+        expectedTitle: b.title || '',
+      }, 10000);
+      toast(`已追加到${r.where || '输入框'}（未发送）`);
+    } catch (e) {
+      const copied = await copyText(text);
+      setError(
+        copied.ok
+          ? `未能直接追加到输入框（${e.message}），已复制到剪贴板，手动粘贴即可。`
+          : `未能直接追加到输入框（${e.message}），且自动复制失败，请在上方手动复制。`,
+        'info',
+      );
+    } finally {
+      state.writingComposer = false;
+    }
+  }
+
+  function getCurrentDraftTextForCompare(b) {
+    const entry = getDraftEntry(b.targetKey);
+    if (entry.dirty) return entry.text;
+    if (typeof b.draftText === 'string' && b.draftText !== '') return b.draftText;
+    return String(el.draftBox.value || '');
+  }
+
+  async function handleReplace(res, newText) {
+    if (state.writingComposer) return;
+    setError('');
+    const nextText = String(newText || '');
+    if (!nextText.trim()) {
+      setError('模型未返回有效改写正文，已拦截回填以防清空原草稿。', 'info');
+      return;
+    }
+    const b = effectiveBinding();
+    if (!isResultMatchedToBinding(res, b)) {
+      setError('当前结果与所在会话不一致，已拦截回填以防错贴。请切回原会话后再操作。', 'info');
+      return;
+    }
+    if (res && res._applied) {
+      toast('本次改写已回填，如需撤销请点「撤销回原稿」');
+      return;
+    }
+    if (normText(nextText) === normText(getCurrentDraftTextForCompare(b))) {
+      toast('与当前草稿一致，无需重复回填');
+      return;
+    }
+    if (!state.helperOnline) {
+      await copyText(nextText);
+      return;
+    }
+    const draftBoxBefore = el.draftBox.value;
+    state.writingComposer = true;
+    try {
+      const r = await helperCall('replaceDraft', {
+        text: nextText,
+        isUndo: false,
+        preferKind: b.kind || 'auto',
+        expectedTargetId: b.targetId || '',
+        expectedKind: b.kind || 'none',
+        expectedTitle: b.title || '',
+      }, 10000);
+      // Preserve empty string baseline explicitly instead of falling through to old text.
+      const baselineText = typeof r.previous === 'string' ? r.previous : draftBoxBefore;
+      const undoRec = {
+        text: baselineText,
+        appliedText: nextText,
+        at: Date.now(),
+        preferKind: b.kind !== 'none' ? b.kind : 'auto',
+        targetId: b.targetId || '',
+        targetKey: b.targetKey,
+        bindingTitle: b.title || '',
+      };
+      state.undoByTarget.set(b.targetKey, undoRec);
+      state.undoConflict = null;
+      if (res) res._applied = true;
+      await persistUndoStore();
+
+      const entry = getDraftEntry(b.targetKey);
+      entry.text = nextText;
+      entry.lastLive = nextText;
+      entry.dirty = false;
+      entry.cleared = false;
+      entry.conflict = null;
+      el.draftBox.value = nextText;
+      persistDraftStore();
+      renderDraftDirtyTag();
+      renderDraftConflictBar();
+      updatePrimaryEmphasis();
+      toast(`已回填到${r.where || '输入框'}（未发送），随时可撤销`);
+      if (state.lastResult) renderResult(state.lastResult);
+    } catch (e) {
+      const copied = await copyText(nextText);
+      setError(
+        copied.ok
+          ? `回填未命中输入框（${e.message}），已复制新版到剪贴板。`
+          : `回填未命中输入框（${e.message}），且自动复制失败，请在上方手动复制。`,
+        'info',
+      );
+    } finally {
+      state.writingComposer = false;
+    }
+  }
+
+  async function executeUndoWrite(undo, b, force) {
+    if (state.writingComposer) return;
+    state.writingComposer = true;
+    try {
+      await helperCall('replaceDraft', {
+        text: undo.text,
+        isUndo: true,
+        force: Boolean(force),
+        preferKind: b.kind !== 'none' ? b.kind : (undo.preferKind || 'auto'),
+        expectedTargetId: b.targetId || '',
+        expectedKind: b.kind || 'none',
+        expectedTitle: b.title || '',
+        expectedCurrent: typeof undo.appliedText === 'string' ? undo.appliedText : undefined,
+      }, 10000);
+      const entry = getDraftEntry(b.targetKey);
+      entry.text = undo.text;
+      entry.lastLive = undo.text;
+      entry.dirty = false;
+      entry.cleared = false;
+      entry.conflict = null;
+      el.draftBox.value = undo.text;
+      const clearedAt = Date.now();
+      state.undoByTarget.delete(b.targetKey);
+      state.undoClearedAtByTarget.set(b.targetKey, clearedAt);
+      if (b.targetId) {
+        state.undoClearedAtByTarget.set('id:' + b.targetId, clearedAt);
+        for (const [k, rec] of state.undoByTarget.entries()) {
+          if (rec && rec.targetId === b.targetId) state.undoByTarget.delete(k);
+        }
+      }
+      state.undoConflict = null;
+      if (state.lastResult && state.lastResult.action === 'polish') {
+        state.lastResult._applied = false;
+      }
+      persistDraftStore();
+      await persistUndoStore();
+      renderDraftDirtyTag();
+      renderDraftConflictBar();
+      updatePrimaryEmphasis();
+      toast('已撤销回原草稿（未发送）');
+      if (state.lastResult) renderResult(state.lastResult);
+    } catch (e) {
+      if (e && e.code === 'undo_conflict') {
+        state.undoConflict = {
+          currentText: typeof e.currentText === 'string' ? e.currentText : el.draftBox.value,
+          originalText: undo.text,
+          targetKey: b.targetKey,
+        };
+        if (state.lastResult) renderResult(state.lastResult);
+        return;
+      }
+      const copied = await copyText(undo.text);
+      setError(
+        copied.ok
+          ? `撤销回填失败（${e.message}），已将原稿复制到剪贴板。`
+          : `撤销回填失败（${e.message}），且自动复制失败，请在上方手动复制原稿。`,
+        'info',
+      );
+    } finally {
+      state.writingComposer = false;
+    }
+  }
+
+  async function handleUndo() {
+    setError('');
+    const b = effectiveBinding();
+    const undo = getUndoForBinding(b);
+    if (!undo || typeof undo.text !== 'string') {
+      toast('没有可撤销的原稿记录');
+      return;
+    }
+    if (undo.targetId && b.targetId && undo.targetId !== b.targetId) {
+      setError(`原稿属于「${undo.bindingTitle || undo.targetId}」，当前在「${b.title || b.targetId}」，已拦截以防错贴。请切回原窗口再点撤销。`, 'info');
+      return;
+    }
+    if (!state.helperOnline) {
+      await copyText(undo.text);
+      return;
+    }
+
+    const entry = getDraftEntry(b.targetKey);
+    let liveText = null;
+    try {
+      const live = await helperCall('readDraft', { probe: true, preferKind: b.kind || 'auto' }, 8000);
+      if (live && live.found) {
+        if (live.targetId && b.targetId && live.targetId !== b.targetId) {
+          setError(`当前活跃窗口已切换为「${live.bindingTitle || live.targetId}」，与目标「${b.title || b.targetId}」不一致，已拦截撤销以防错贴。`, 'info');
+          return;
+        }
+        if (typeof live.text === 'string') liveText = live.text;
+      }
+    } catch (_) { /* fall back to panel draft / helper-side conflict check */ }
+
+    const expectedApplied = typeof undo.appliedText === 'string' ? undo.appliedText : null;
+    if (expectedApplied !== null) {
+      const liveMismatch = liveText !== null && normText(liveText) !== normText(expectedApplied);
+      const boxMismatch = entry.dirty && normText(entry.text) !== normText(expectedApplied);
+      if (liveMismatch || boxMismatch) {
+        state.undoConflict = {
+          currentText: boxMismatch ? entry.text : liveText,
+          originalText: undo.text,
+          targetKey: b.targetKey,
+        };
+        if (state.lastResult) renderResult(state.lastResult);
+        return;
+      }
+    }
+
+    await executeUndoWrite(undo, b, false);
+  }
+
+  function renderReceipt(res) {
+    const ex = res.execution || {};
+    const tags = ['<span class="tag tag-usage">本次使用</span>'];
+    tags.push(`<span class="tag tag-accent">${ACTION_LABELS[res.action] || '参谋'}</span>`);
+    if (ex.bindingKind && ex.bindingKind !== 'none' && ex.bindingTitle) {
+      tags.push(`<span class="tag">${esc(KIND_LABELS[ex.bindingKind] || '')} · ${esc(ex.bindingTitle)}</span>`);
+    }
+    if (res.action === 'stuck' || res.action === 'polish') {
+      if (ex.strategyName) {
+        const stratTitle = ex.strategyFallback
+          ? (ex.strategyFallbackReason || '已自动回退到内置土豆姐策略')
+          : (ex.strategyPath || ex.strategyName);
+        tags.push(`<span class="tag tag-strategy" title="${esc(stratTitle)}">策略 · ${esc(ex.strategyName)}${ex.strategyFallback ? '（兜底）' : ''}</span>`);
+      }
+      if (ex.contextRequested === false) {
+        tags.push('<span class="tag">无上文</span>');
+      } else if (ex.contextIncluded && ex.contextMessageCount > 0) {
+        tags.push(`<span class="tag tag-green">${ex.contextMessageCount}条上文</span>`);
+      } else if (ex.contextRequested !== false) {
+        tags.push('<span class="tag">未取到上文</span>');
+      }
+    }
+    const modelText = ex.modelDisplayLabel || ex.actualModel || ex.channelLabel || '';
+    if (modelText) {
+      const srcPrefix = ex.modelSourceLabel ? `${ex.modelSourceLabel} · ` : '';
+      tags.push(`<span class="tag" title="${esc(srcPrefix + modelText)}">${wrapBreakable(modelText)}</span>`);
+    }
+    if (ex.elapsedMs) tags.push(`<span class="tag">${(ex.elapsedMs / 1000).toFixed(1)}s</span>`);
+    if (res.guardTriggered) tags.push(`<span class="tag tag-warn">🛡 ${esc(res.guardTriggered)}</span>`);
+    return `<div class="receipt-bar">${tags.join('')}</div>`;
+  }
+
+  function renderHistoryBannerHtml() {
+    const show = Boolean(state.busy || state.activeErrorMsg);
+    return `<div id="historyBanner" class="history-banner${show ? '' : ' hidden'}">历史结果 · 仅供参考，非本次执行输出</div>`;
+  }
+
+  function renderMismatchBannerHtml(res, b) {
+    if (isResultMatchedToBinding(res, b)) return '';
+    const ex = (res && res.execution) || {};
+    const targetName = ex.bindingTitle || ex.bindingTargetId || '其他会话';
+    return `<div class="mismatch-banner">此结果属于「${esc(targetName)}」，与当前「${esc(b.title || b.targetId || '窗口')}」不一致，已锁定写入按钮以防错贴。</div>`;
+  }
+
+  function renderResult(res) {
+    if (!res || typeof res !== 'object') return;
+    const online = state.helperOnline;
+    const bCur = effectiveBinding();
+    const matched = isResultMatchedToBinding(res, bCur);
+    const resKey = res.id || `${res.action}-cur`;
+    const offlineNotice = !online
+      ? '<div class="fallback-note">本机助手未连接：暂无法回填，可点复制按钮手动粘贴。</div>'
+      : '';
+
+    if (res.action === 'stuck') {
+      const termsHtml = (res.terms || []).length
+        ? `<div class="terms-list">${res.terms.map((t) => `<div class="term-item"><b>${esc(t.term)}</b>：${esc(t.plain)}</div>`).join('')}</div>`
+        : '';
+
+      const sugsHtml = (res.suggestions || []).map((s, idx) => `
+        <div class="suggestion-card">
+          <div class="sug-head">${idx + 1}. ${esc(s.label || '直接可发的问话')}</div>
+          <pre class="sug-text">${esc(s.text)}</pre>
+          ${s.why ? `<div class="sug-why">理由：${esc(s.why)}</div>` : ''}
+          <div class="btn-row">
+            ${online
+              ? `<button class="btn btn-primary" data-insert="${idx}" type="button" ${matched ? '' : 'disabled'}>追加到草稿（不发送）</button>
+                 <button class="btn" data-copy-sug="${idx}" type="button">复制</button>`
+              : `<button class="btn btn-primary" data-copy-sug="${idx}" type="button">一键复制</button>`}
+          </div>
+        </div>
+      `).join('');
+
+      const stratTitle = (res.execution && res.execution.strategyName) || '土豆姐';
+      el.resultArea.innerHTML = `
+        <div class="res-card">
+          ${renderHistoryBannerHtml()}
+          ${renderMismatchBannerHtml(res, bCur)}
+          ${renderReceipt(res)}
+          <div class="diag-box">
+            <strong>${esc(stratTitle)}判断：</strong>${esc(res.diagnosis)}
+            ${res.missing ? `<div class="diag-missing">最缺对齐：${esc(res.missing)}</div>` : ''}
+          </div>
+          ${termsHtml}
+          ${sugsHtml}
+          ${offlineNotice}
+        </div>
+      `;
+
+      el.resultArea.querySelectorAll('[data-insert]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = btn && btn.dataset ? res.suggestions[Number(btn.dataset.insert)] : null;
+          if (item) handleInsert(res, item.text);
+        });
+      });
+      el.resultArea.querySelectorAll('[data-copy-sug]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = btn && btn.dataset ? res.suggestions[Number(btn.dataset.copySug)] : null;
+          if (item) copyText(item.text);
+        });
+      });
+      return;
+    }
+
+    if (res.action === 'polish') {
+      const stratTitle = (res.execution && res.execution.strategyName) || '土豆姐';
+      const originalText = typeof res.original === 'string' ? res.original : String(el.draftBox.value || '');
+      const rewrittenText = String(res.rewritten || '');
+      const isEmptyRewrite = !rewrittenText.trim();
+      const isAlreadyApplied = Boolean(res._applied);
+      const currentCompare = getCurrentDraftTextForCompare(bCur);
+      const sameAsCurrent = !isEmptyRewrite && !isAlreadyApplied && normText(rewrittenText) === normText(currentCompare);
+
+      const undoRec = getUndoForBinding(bCur);
+      const hasUndo = Boolean(undoRec && typeof undoRec.text === 'string' && matched);
+
+      const origLen = originalText.trim().length;
+      const newLen = rewrittenText.trim().length;
+      const ratio = (origLen > 0 && newLen > 0) ? Math.max(origLen / newLen, newLen / origLen) : 999;
+      const canSideBySide = getPanelWidth() >= 520 && origLen > 0 && newLen > 0 && ratio <= 2.5;
+      const isSideBySide = canSideBySide && state.sideBySideById.has(resKey);
+
+      const origExpanded = isSideBySide || state.originalExpandedById.has(resKey);
+      const changesList = Array.isArray(res.changes) ? res.changes : [];
+      const changesOpen = state.changesExpandedById.has(resKey);
+
+      const replaceDisabled = !matched || isEmptyRewrite || isAlreadyApplied || sameAsCurrent;
+      const replaceLabel = isEmptyRewrite
+        ? '回填已拦截（正文为空）'
+        : !matched
+          ? '目标不一致已锁定'
+          : isAlreadyApplied
+            ? '已回填'
+            : sameAsCurrent
+              ? '与当前草稿一致'
+              : '回填到当前会话（不发送）';
+
+      const undoConflictHere = state.undoConflict && state.undoConflict.targetKey === bCur.targetKey
+        ? state.undoConflict
+        : null;
+
+      const emptyWarnHtml = isEmptyRewrite
+        ? '<div class="mismatch-banner">模型未返回有效改写正文，已拦截回填以防清空原草稿。</div>'
+        : '';
+
+      const toolbarHtml = canSideBySide
+        ? `<div class="diff-toolbar"><button id="btnToggleSideBySide" class="link-btn" type="button">${isSideBySide ? '单列阅读' : '左右对比'}</button></div>`
+        : '';
+
+      const afterColHtml = `
+        <div class="diff-col diff-col-after">
+          <div class="diff-col-head">
+            <span class="diff-label">改后（${esc(stratTitle)}版）</span>
+          </div>
+          <div class="diff-body">${esc(rewrittenText || '（未返回正文）')}</div>
+        </div>
+      `;
+
+      const beforeColHtml = originalText
+        ? `
+          <div class="diff-col">
+            <div class="diff-col-head">
+              <span class="diff-label">改前（原草稿）</span>
+              ${isSideBySide ? '' : `<button id="btnToggleOrig" class="link-btn" type="button">${origExpanded ? '收起原稿' : '展开原稿'}</button>`}
+            </div>
+            <div class="diff-body${origExpanded ? '' : ' diff-body-clamped'}">${esc(originalText)}</div>
+          </div>
+        `
+        : '';
+
+      const changesHtml = changesList.length
+        ? `
+          <div class="changes-box">
+            <button id="btnToggleChanges" class="changes-toggle" type="button" aria-expanded="${changesOpen}">${changesOpen ? '收起改动理由' : '查看改动理由'} (${changesList.length})</button>
+            <ul class="changes-list${changesOpen ? '' : ' hidden'}">${changesList.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+          </div>
+        `
+        : '';
+
+      const undoConflictHtml = undoConflictHere
+        ? `
+          <div id="undoConflictCard" class="undo-conflict-card" role="alert">
+            <div class="undo-conflict-title">当前输入框内容在回填后已被修改，已拦截覆盖：</div>
+            <div class="audit-cell"><b>当前内容</b>${esc(undoConflictHere.currentText || '（空）')}</div>
+            <div class="audit-cell"><b>回填前原稿</b>${esc(undoConflictHere.originalText || '（空）')}</div>
+            <div class="btn-row">
+              <button id="btnUndoKeepCurrent" class="btn btn-compact btn-primary" type="button">保留当前内容</button>
+              <button id="btnUndoCopyOrig" class="btn btn-compact" type="button">复制原稿</button>
+              <button id="btnUndoForceOrig" class="btn btn-compact btn-undo" type="button">确认覆盖为原稿</button>
+            </div>
+          </div>
+        `
+        : '';
+
+      el.resultArea.innerHTML = `
+        <div class="res-card">
+          <div class="res-content">
+            ${renderHistoryBannerHtml()}
+            ${renderMismatchBannerHtml(res, bCur)}
+            ${emptyWarnHtml}
+            ${renderReceipt(res)}
+            ${toolbarHtml}
+            <div class="diff-stack${isSideBySide ? ' is-side-by-side' : ''}">
+              ${afterColHtml}
+              ${beforeColHtml}
+            </div>
+            ${changesHtml}
+            ${res.note ? `<div class="sug-why">提醒：${esc(res.note)}</div>` : ''}
+            ${undoConflictHtml}
+            ${offlineNotice}
+          </div>
+          <div class="res-sticky-actions">
+            <div class="btn-row">
+              ${online
+                ? `<button id="btnApplyReplace" class="btn btn-primary" type="button" ${replaceDisabled ? 'disabled' : ''}>${replaceLabel}</button>
+                   <button id="btnApplyUndo" class="btn btn-undo" type="button" ${hasUndo ? '' : 'disabled'}>撤销回原稿</button>
+                   <button id="btnCopyNew" class="btn" type="button" ${isEmptyRewrite ? 'disabled' : ''}>复制新版</button>`
+                : `<button id="btnCopyNew" class="btn btn-primary" type="button" ${isEmptyRewrite ? 'disabled' : ''}>一键复制新版</button>`}
+            </div>
+          </div>
+        </div>
+      `;
+
+      const bSide = $('btnToggleSideBySide');
+      if (bSide) {
+        bSide.addEventListener('click', () => {
+          if (state.sideBySideById.has(resKey)) state.sideBySideById.delete(resKey);
+          else state.sideBySideById.add(resKey);
+          renderResult(res);
+        });
+      }
+      const bOrig = $('btnToggleOrig');
+      if (bOrig) {
+        bOrig.addEventListener('click', () => {
+          if (state.originalExpandedById.has(resKey)) state.originalExpandedById.delete(resKey);
+          else state.originalExpandedById.add(resKey);
+          renderResult(res);
+        });
+      }
+      const bChg = $('btnToggleChanges');
+      if (bChg) {
+        bChg.addEventListener('click', () => {
+          if (state.changesExpandedById.has(resKey)) state.changesExpandedById.delete(resKey);
+          else state.changesExpandedById.add(resKey);
+          renderResult(res);
+        });
+      }
+      const bRep = $('btnApplyReplace');
+      if (bRep) bRep.addEventListener('click', () => handleReplace(res, rewrittenText));
+      const bUndo = $('btnApplyUndo');
+      if (bUndo) bUndo.addEventListener('click', () => handleUndo());
+      const bCopy = $('btnCopyNew');
+      if (bCopy) bCopy.addEventListener('click', () => copyText(rewrittenText));
+
+      const bKeepCur = $('btnUndoKeepCurrent');
+      if (bKeepCur) {
+        bKeepCur.addEventListener('click', () => {
+          state.undoConflict = null;
+          renderResult(res);
+        });
+      }
+      const bCopyOrig = $('btnUndoCopyOrig');
+      if (bCopyOrig && undoConflictHere) {
+        bCopyOrig.addEventListener('click', () => copyText(undoConflictHere.originalText));
+      }
+      const bForceOrig = $('btnUndoForceOrig');
+      if (bForceOrig && undoRec) {
+        bForceOrig.addEventListener('click', () => executeUndoWrite(undoRec, bCur, true));
+      }
+      if (undoConflictHere) {
+        const conflictNode = $('undoConflictCard');
+        if (conflictNode && hasFn(conflictNode, 'scrollIntoView')) {
+          try { conflictNode.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) { /* ignore */ }
+        }
+      }
+      return;
+    }
+
+    const catClass = (c) => {
+      if (/删/.test(c)) return 'cat-del';
+      if (/检查/.test(c)) return 'cat-check';
+      if (/压/.test(c)) return 'cat-short';
+      return 'cat-keep';
+    };
+    const filesChecked = Array.isArray(res.filesChecked) ? res.filesChecked : [];
+    const scopeLabel = (res.execution && res.execution.auditScopeLabel) || currentAuditMeta(bCur).scopeShort;
+    const filesOpen = state.auditFilesOpenById.has(resKey);
+
+    const filesHtml = filesChecked.length
+      ? `
+        <div class="audit-files-box">
+          <button id="btnToggleAuditFiles" class="changes-toggle" type="button" aria-expanded="${filesOpen}">已检查文件清单 (${filesChecked.length})</button>
+          <ul id="auditFilesList" class="audit-files-list${filesOpen ? '' : ' hidden'}">${filesChecked.map((f) => `<li>${wrapBreakable(f)}</li>`).join('')}</ul>
+        </div>
+      `
+      : '';
+
+    const rowsHtml = (res.rows || []).map((r) => `
+      <div class="audit-item">
+        <div class="audit-item-head">
+          <span class="audit-file">${wrapBreakable(r.file)}</span>
+          <span class="tag ${catClass(r.category)}">${esc(r.category)}</span>
+        </div>
+        <div class="audit-pair">
+          <div class="audit-cell"><b>原文摘要</b>${esc(r.original)}</div>
+          <div class="audit-cell"><b>建议改法</b>${esc(r.suggestion)}</div>
+        </div>
+        ${r.reason ? `<div class="audit-reason">理由：${esc(r.reason)}</div>` : ''}
+      </div>
+    `).join('');
+
+    el.resultArea.innerHTML = `
+      <div class="res-card">
+        ${renderHistoryBannerHtml()}
+        ${renderMismatchBannerHtml(res, bCur)}
+        ${renderReceipt(res)}
+        <div class="readonly-banner">检查范围：${esc(scopeLabel)} · 已扫描 ${filesChecked.length} 个文件 · 零文件改动</div>
+        ${filesHtml}
+        <div class="diag-box">${esc(res.summary)}</div>
+        ${rowsHtml
+          ? `<div class="audit-cards">${rowsHtml}</div>`
+          : `<pre class="sug-text">${esc(res.markdownTable || '')}</pre>`}
+        <div class="btn-row">
+          <button id="btnCopyTable" class="btn btn-primary" type="button">复制完整对比表 (Markdown)</button>
+        </div>
+      </div>
+    `;
+    const bFiles = $('btnToggleAuditFiles');
+    if (bFiles) {
+      bFiles.addEventListener('click', () => {
+        if (state.auditFilesOpenById.has(resKey)) state.auditFilesOpenById.delete(resKey);
+        else state.auditFilesOpenById.add(resKey);
+        renderResult(res);
+      });
+    }
+    const bTab = $('btnCopyTable');
+    if (bTab) bTab.addEventListener('click', () => copyText(res.markdownTable || ''));
+  }
+
+  // Event wiring
+  el.btnRefresh.addEventListener('click', () => refreshAll());
+  if (el.btnStrategyTrigger) {
+    el.btnStrategyTrigger.addEventListener('click', (e) => {
+      if (e && hasFn(e, 'stopPropagation')) e.stopPropagation();
+      const willOpen = !state.strategyMenuOpen;
+      setStrategyMenuOpen(willOpen, { focusActive: willOpen });
+      if (willOpen && state.helperOnline) {
+        helperCall('listStrategies', {}, 5000)
+          .then((res) => { if (res && res.ok) applyStrategyCatalog(res); })
+          .catch(() => {});
+      }
+    });
+  }
+  if (el.btnOpenStrategyDirMenu) {
+    el.btnOpenStrategyDirMenu.addEventListener('click', () => openStrategyDirectory());
+  }
+  document.addEventListener('click', (e) => {
+    if (!state.strategyMenuOpen) return;
+    if (el.strategyPicker && hasFn(el.strategyPicker, 'contains') && e && e.target && el.strategyPicker.contains(e.target)) {
+      return;
+    }
+    setStrategyMenuOpen(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!state.strategyMenuOpen || !e) return;
+    if (e.key === 'Escape') {
+      if (hasFn(e, 'preventDefault')) e.preventDefault();
+      setStrategyMenuOpen(false, { returnFocus: true });
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+      const items = getStrategyMenuItems();
+      if (!items.length) return;
+      if (hasFn(e, 'preventDefault')) e.preventDefault();
+      const curIdx = items.indexOf(document.activeElement);
+      let nextIdx = 0;
+      if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = items.length - 1;
+      else if (e.key === 'ArrowDown') nextIdx = curIdx < 0 ? 0 : (curIdx + 1) % items.length;
+      else if (e.key === 'ArrowUp') nextIdx = curIdx < 0 ? items.length - 1 : (curIdx - 1 + items.length) % items.length;
+      safeFocus(items[nextIdx]);
+    }
+  });
+
+  el.btnReadDraft.addEventListener('click', () => readComposerDraft(false));
+  el.btnClearDraft.addEventListener('click', () => {
+    const b = effectiveBinding();
+    const entry = getDraftEntry(b.targetKey);
+    entry.text = '';
+    entry.cleared = true;
+    entry.dirty = false;
+    entry.conflict = null;
+    el.draftBox.value = '';
+    persistDraftStore();
+    renderDraftDirtyTag();
+    renderDraftConflictBar();
+    updatePrimaryEmphasis();
+  });
+  el.draftBox.addEventListener('input', () => {
+    const b = effectiveBinding();
+    const entry = getDraftEntry(b.targetKey);
+    entry.text = el.draftBox.value;
+    entry.cleared = false;
+    entry.dirty = normText(entry.text) !== normText(entry.lastLive);
+    if (!entry.dirty) entry.conflict = null;
+    persistDraftStore();
+    renderDraftDirtyTag();
+    renderDraftConflictBar();
+    updatePrimaryEmphasis();
+  });
+
+  if (el.btnKeepDirtyDraft) {
+    el.btnKeepDirtyDraft.addEventListener('click', () => {
+      const entry = getDraftEntry(effectiveBinding().targetKey);
+      entry.conflict = null;
+      state.conflictPreviewOpen = false;
+      renderDraftConflictBar();
+    });
+  }
+  if (el.btnToggleMainPreview) {
+    el.btnToggleMainPreview.addEventListener('click', () => {
+      state.conflictPreviewOpen = !state.conflictPreviewOpen;
+      renderDraftConflictBar();
+    });
+  }
+  if (el.btnUseMainDraft) {
+    el.btnUseMainDraft.addEventListener('click', () => {
+      const entry = getDraftEntry(effectiveBinding().targetKey);
+      if (!entry.conflict || typeof entry.conflict.mainText !== 'string') return;
+      const isOfflineConflict = entry.conflict.label === '离线草稿';
+      entry.text = entry.conflict.mainText;
+      if (isOfflineConflict) {
+        entry.dirty = normText(entry.text) !== normText(entry.lastLive);
+      } else {
+        entry.lastLive = entry.conflict.mainText;
+        entry.dirty = false;
+      }
+      entry.cleared = false;
+      entry.conflict = null;
+      state.conflictPreviewOpen = false;
+      el.draftBox.value = entry.text;
+      persistDraftStore();
+      renderDraftDirtyTag();
+      renderDraftConflictBar();
+      updatePrimaryEmphasis();
+      toast(isOfflineConflict ? '已采用离线草稿' : '已采用主输入框内容');
+    });
+  }
+
+  el.btnStuck.addEventListener('click', () => runAction('stuck'));
+  el.btnPolish.addEventListener('click', () => runAction('polish'));
+  el.btnAudit.addEventListener('click', () => runAction('audit'));
+
+  if (el.btnCancelWait) el.btnCancelWait.addEventListener('click', () => stopWaiting());
+  if (el.btnRetryAction) {
+    el.btnRetryAction.addEventListener('click', () => {
+      if (state.lastAction) runAction(state.lastAction);
+    });
+  }
+  if (el.btnSwitchModelFromErr) {
+    el.btnSwitchModelFromErr.addEventListener('click', () => {
+      state.modelDrawerOpen = true;
+      state.modelMode = 'custom';
+      renderModelSummaryAndDrawer();
+      if (el.modelCard && hasFn(el.modelCard, 'scrollIntoView')) {
+        try { el.modelCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) { /* ignore */ }
+      }
+      safeFocus(el.modelSearchInput);
+    });
+  }
+  if (el.btnDismissCross) {
+    el.btnDismissCross.addEventListener('click', () => showCrossSessionNotice(''));
+  }
+  if (el.btnReconnect) el.btnReconnect.addEventListener('click', () => refreshAll());
+  if (el.btnToggleHelp) {
+    el.btnToggleHelp.addEventListener('click', () => {
+      state.offlineHelpOpen = !state.offlineHelpOpen;
+      renderOfflineBar();
+    });
+  }
+  if (el.btnCloseManualCopy) {
+    el.btnCloseManualCopy.addEventListener('click', () => hideManualCopy());
+  }
+
+  el.ctxToggle.addEventListener('change', () => {
+    state.includeContext = Boolean(el.ctxToggle.checked);
+    renderBindingBar();
+    savePrefs();
+  });
+
+  el.modelSummaryBtn.addEventListener('click', () => {
+    state.modelDrawerOpen = !state.modelDrawerOpen;
+    renderModelSummaryAndDrawer();
+  });
+
+  el.modelModeTabs.querySelectorAll('[data-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn && btn.dataset ? btn.dataset.mode : '';
+      if (!VALID_MODES.includes(next)) return;
+      state.modelMode = next;
+      renderModelSummaryAndDrawer();
+      savePrefs();
+    });
+  });
+
+  el.btnGoCustomFromDefault.addEventListener('click', () => {
+    state.modelMode = 'custom';
+    renderModelSummaryAndDrawer();
+    savePrefs();
+  });
+
+  el.btnPinDefault.addEventListener('click', () => {
+    const b = effectiveBinding();
+    const cfg = resolveActiveModelConfig(b);
+    if (!cfg.modelObj) return;
+    const quotaCtx = resolveQuotaContext(cfg, b);
+    state.pinnedDefault = {
+      key: cfg.modelObj.key,
+      quota: quotaCtx.activeQuotaId || 'local',
+      effort: cfg.effort || 'medium',
+    };
+    renderModelSummaryAndDrawer();
+    savePrefs();
+    toast(`已将「${cfg.modelObj.label}」设为固定模型`);
+  });
+
+  el.modelSearchInput.addEventListener('input', () => {
+    state.modelSearch = el.modelSearchInput.value;
+    renderModelSummaryAndDrawer();
+  });
+
+  el.effortPills.querySelectorAll('.mini-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = VALID_MODES.includes(state.modelMode) ? state.modelMode : 'default';
+      setActiveEffortForMode(mode, (btn && btn.dataset && btn.dataset.eff) || 'medium');
+      renderModelSummaryAndDrawer();
+      savePrefs();
+    });
+  });
+
+  async function init() {
+    syncThemeContrast();
+    await loadPrefs();
+    const avatars = window.__POTETO_AVATARS || {};
+    if (avatars.general) el.mascotImg.src = avatars.general;
+    if (refreshSdkBound()) {
+      try { state.sessionInfo = await space.session.info(); } catch (_) { state.sessionInfo = null; }
+    }
+    await pollState(true);
+    state.initialized = true;
+    renderStrategyPicker();
+    renderCatalog();
+    renderBindingBar();
+    if (!state.lastResult) renderEmptyState();
+    setInterval(() => pollState(false), 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        syncThemeContrast();
+        pollState(true);
+      }
+    });
+    if (hasFn(window, 'addEventListener')) {
+      let lastWide = getPanelWidth() >= 520;
+      window.addEventListener('resize', () => {
+        const wide = getPanelWidth() >= 520;
+        if (wide !== lastWide) {
+          lastWide = wide;
+          if (state.lastResult && state.lastResult.action === 'polish') {
+            if (!wide && state.lastResult.id) state.sideBySideById.delete(state.lastResult.id);
+            renderResult(state.lastResult);
+          }
+        }
+      });
+    }
+    if (hasFn(window, 'matchMedia')) {
+      try {
+        const mq = window.matchMedia('(prefers-color-scheme: dark)');
+        if (mq && hasFn(mq, 'addEventListener')) mq.addEventListener('change', syncThemeContrast);
+      } catch (_) { /* ignore */ }
+    }
+  }
+
+  init();
+})();
