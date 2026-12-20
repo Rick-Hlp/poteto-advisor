@@ -8,18 +8,21 @@
 </head>
 <body>
   <div id="app" class="app">
-    <header class="top-card">
+    <header class="top-card" id="topCard">
       <div class="top-main">
-        <div class="mascot-wrap" id="mascotWrap" title="土豆参谋 · 改草稿 / 想下一句">
-          <img id="mascotImg" class="mascot-img" alt="土豆参谋" src="data:image/png;base64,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">
+        <div class="mascot-wrap" id="mascotWrap">
+          <img id="mascotImg" class="mascot-img" src="mascot.png" alt="土豆参谋">
         </div>
         <div class="top-info">
           <div class="top-row">
             <div class="brand-line">
-              <strong class="brand-name">土豆参谋</strong>
+              <strong id="brandName" class="brand-name">土豆参谋</strong>
               <span id="helperPill" class="status-dot status-offline" title="检测本机助手状态">检测中</span>
             </div>
             <div class="top-controls">
+              <button id="btnQuickGuide" class="icon-btn" type="button" aria-label="使用说明" aria-haspopup="dialog" aria-expanded="false" aria-controls="quickGuideCard" title="基本介绍与使用说明（滑入预览，点击固定）">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9.5"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .8c0 1.6-2.5 2.1-2.5 3.6"/><circle cx="12" cy="17" r=".7" fill="currentColor"/></svg>
+              </button>
               <button id="btnRefresh" class="icon-btn" type="button" title="刷新当前窗口、草稿与模型目录" aria-label="刷新">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
               </button>
@@ -30,10 +33,72 @@
               <span class="bind-dot" id="bindDot"></span>
               <span class="bind-text" id="bindText">正在识别当前窗口…</span>
             </div>
-            <label class="ctx-toggle" id="ctxToggleWrap" title="开启后自动关联当前会话/私聊/群聊最近 10 条对话；关闭后只处理当前这一句">
-              <input type="checkbox" id="ctxToggle" checked>
-              <span id="ctxToggleLabel">带10条上文</span>
-            </label>
+            <div class="ctx-picker" id="ctxPicker">
+              <div class="ctx-toggle" id="ctxToggleWrap">
+                <label class="ctx-check-hit" title="开启或关闭关联最近对话上文">
+                  <input type="checkbox" id="ctxToggle" checked aria-label="关联最近对话上文">
+                </label>
+                <button id="btnCtxLimit" class="ctx-limit-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" title="选择当前会话带入的上下文条数（默认 10 条，仅记住当前会话）">
+                  <span id="ctxToggleLabel">最近 10 条</span>
+                  <span class="ctx-caret" aria-hidden="true">▾</span>
+                </button>
+              </div>
+              <div id="ctxLimitMenu" class="ctx-limit-menu hidden" role="dialog" aria-label="选择上下文条数">
+                <div class="ctx-limit-head">
+                  <span>上文条数</span>
+                  <span id="ctxLimitMeta" class="ctx-limit-meta">仅记住本会话</span>
+                </div>
+                <div id="ctxLimitPresets" class="ctx-limit-presets">
+                  <button type="button" class="ctx-preset-btn" data-ctx-preset="1">1</button>
+                  <button type="button" class="ctx-preset-btn" data-ctx-preset="2">2</button>
+                  <button type="button" class="ctx-preset-btn" data-ctx-preset="5">5</button>
+                  <button type="button" class="ctx-preset-btn active" data-ctx-preset="10">10</button>
+                  <button type="button" class="ctx-preset-btn" data-ctx-preset="20">20</button>
+                </div>
+                <div class="ctx-limit-custom">
+                  <input id="ctxLimitInput" class="ctx-limit-input" type="number" min="1" max="50" step="1" inputmode="numeric" placeholder="手输 1~50" aria-label="自定义上下文条数">
+                  <button id="btnCtxLimitApply" class="btn btn-compact btn-primary" type="button">确定</button>
+                </div>
+                <div id="ctxLimitWarn" class="ctx-limit-warn hidden" role="status">条数越多耗时与额度越高</div>
+                <div id="ctxLimitErr" class="ctx-limit-err hidden" role="alert"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="quickGuideCard" class="quick-guide-card hidden" role="dialog" aria-label="土豆参谋基本介绍与使用说明">
+        <div class="quick-guide-head">
+          <div class="quick-guide-title">
+            <strong id="guideTitleText">土豆参谋 · 使用说明</strong>
+            <span id="guideBadgeText" class="quick-guide-badge">只回填不发送</span>
+          </div>
+          <div class="quick-guide-head-actions">
+            <button id="btnGuideLang" class="guide-lang-btn" type="button" title="切换中英文说明 / Switch EN/ZH">EN</button>
+            <button id="btnCloseQuickGuide" class="guide-close-btn" type="button" aria-label="关闭使用说明">×</button>
+          </div>
+        </div>
+        <div id="guideBodyZh" class="quick-guide-body">
+          <p class="quick-guide-lead">Mira 右侧栏提问参谋与草稿编辑器。所有操作只把建议放进输入框，最后由你确认并按回车发送。</p>
+          <ol class="guide-steps">
+            <li><span class="guide-step-num">1</span><span><strong>卡壳没思路</strong>：点「我现在该问什么」，结合最近上文指出卡点并给出可直接发的问法。</span></li>
+            <li><span class="guide-step-num">2</span><span><strong>写了粗糙草稿</strong>：点「帮我改这句话」，对比改写后一键回填到当前输入框（随时可撤销）。</span></li>
+            <li><span class="guide-step-num">3</span><span><strong>规则越堆越胖</strong>：点「体检规则」，只读扫描活规则输出瘦身对比表，零文件改动。</span></li>
+          </ol>
+          <div class="guide-modes">
+            <div><strong>基础模式</strong>：工作会话旁零配置即用 + 一键复制（桌面 / Web 通用）。</div>
+            <div><strong>本机助手</strong>：支持 macOS / Windows 自启（对智能体说「帮我装土豆参谋本机助手」即可代装），解锁抓框回填、私聊/群聊、策略与模型切换。</div>
+          </div>
+        </div>
+        <div id="guideBodyEn" class="quick-guide-body hidden">
+          <p class="quick-guide-lead">Mira right-rail prompt advisor and draft editor. Every action only fills your composer; you always press Enter yourself.</p>
+          <ol class="guide-steps">
+            <li><span class="guide-step-num">1</span><span><strong>Stuck on next ask</strong>: click 「我现在该问什么」 to diagnose blockers from recent context and get ready-to-send questions.</span></li>
+            <li><span class="guide-step-num">2</span><span><strong>Rough draft</strong>: click 「帮我改这句话」 to sharpen wording, compare before/after, and replace with conflict-safe undo.</span></li>
+            <li><span class="guide-step-num">3</span><span><strong>Bloated rules</strong>: click 「体检规则」 for a strictly read-only cleanup table with zero file edits.</span></li>
+          </ol>
+          <div class="guide-modes">
+            <div><strong>Basic mode</strong>: zero setup beside any Work Session + one-click copy (Desktop &amp; Web).</div>
+            <div><strong>Local helper</strong>: macOS &amp; Windows auto-start (ask an agent to install the Poteto Advisor helper) for live sync, DMs/groups, .md strategies &amp; models.</div>
           </div>
         </div>
       </div>
@@ -106,17 +171,38 @@
         </div>
 
         <div id="offlineBar" class="offline-bar hidden" role="status">
-          <div class="offline-msg">本机助手未连接：抓稿、分析与回填已暂停；本地草稿会保留在本面板。</div>
+          <div id="offlineMsg" class="offline-msg">基础功能开箱即用；如需自动抓框、一键回填与抽屉切模型，请安装本机助手（支持 macOS / Windows 开机自启）。</div>
           <div class="offline-actions">
             <button id="btnReconnect" class="btn btn-compact" type="button">重新连接</button>
-            <button id="btnToggleHelp" class="link-btn" type="button" aria-expanded="false">启动说明</button>
+            <button id="btnCopyInstallCmd" class="btn btn-compact" type="button">复制安装命令</button>
+            <button id="btnToggleHelp" class="link-btn" type="button" aria-expanded="false">安装引导</button>
           </div>
-          <div id="offlineHelp" class="offline-help hidden">在终端运行 <code>npm run helper:install</code> 启动本机助手，连接后自动恢复绑定。</div>
+          <div id="offlineHelp" class="offline-help hidden">
+            <div class="offline-help-line"><strong>基础模式（零配置）：</strong>在工作会话旁打开即可直接诊断/改写，手动贴草稿并一键复制（Mira Web 仅支持基础模式）。</div>
+            <div class="offline-help-line"><strong>懒人代装：</strong>直接对 Mira 里的智能体说「帮我装土豆参谋本机助手」，自带技能会自动按系统安装。</div>
+            <div class="offline-help-head">
+              <strong id="offlineCmdTitle">商店用户一键安装（自动复用 Mira 内置 Node）：</strong>
+              <div class="os-tabs" id="offlineOsTabs" role="tablist" aria-label="选择操作系统">
+                <button id="btnOsMac" type="button" class="os-tab active" data-os="mac" role="tab" aria-selected="true">macOS</button>
+                <button id="btnOsWin" type="button" class="os-tab" data-os="win" role="tab" aria-selected="false">Windows</button>
+              </div>
+            </div>
+            <pre id="offlineStoreCmd" class="offline-cmd"></pre>
+            <div class="offline-help-line"><strong>源码用户：</strong>在仓库目录运行 <code>npm run helper:install</code>（macOS / Windows 自动开机自启）或 <code>npm run helper</code>（Linux / 手动前台运行）。</div>
+          </div>
+        </div>
+
+        <div id="versionBar" class="version-bar hidden" role="status">
+          <div id="versionMsg" class="version-msg"></div>
+          <div class="offline-actions">
+            <button id="btnCopyUpgradeCmd" class="btn btn-compact" type="button">复制升级命令</button>
+            <button id="btnDismissVersion" class="link-btn muted-link" type="button">稍后</button>
+          </div>
         </div>
 
         <div id="manualCopyBar" class="manual-copy-bar hidden" role="alert">
           <div class="manual-copy-head">
-            <span>自动复制失败，请手动全选下方内容按 Cmd+C</span>
+            <span id="manualCopyHint">自动复制失败，请手动全选下方内容按 Cmd+C</span>
             <button id="btnCloseManualCopy" class="link-btn muted-link" type="button">关闭</button>
           </div>
           <textarea id="manualCopyText" class="manual-copy-textarea" readonly rows="3" aria-label="手动复制内容"></textarea>
@@ -125,11 +211,11 @@
     </section>
 
     <section class="audit-card">
-      <button id="btnAudit" class="audit-btn" type="button" title="只读检查规则文件，绝不修改任何文件，永久保护全局底线">
+      <button id="btnAudit" class="audit-btn" type="button" title="只读检查规则文件，绝不修改任何文件，自动保护受保护规则文件">
         <span id="auditBtnLabel" class="audit-btn-label">体检公共规则</span>
         <span class="readonly-pill">只读</span>
       </button>
-      <div id="auditScopeHint" class="audit-scope-hint">范围：全机公共活规则 · 零文件改动</div>
+      <div id="auditScopeHint" class="audit-scope-hint">范围：公共活规则 · 零文件改动</div>
     </section>
 
     <section class="config-card" id="modelCard">
@@ -228,7 +314,6 @@
       发出去的每句话均由你亲手按回车 · 含 pstack MIT 许可 (Lauren Tan 2026)
     </footer>
   </div>
-  <script src="avatars.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

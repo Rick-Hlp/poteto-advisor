@@ -4,7 +4,7 @@
 // and fetches ONLY the currently active room/session's recent history when requested.
 import path from 'node:path';
 
-const LIVE = ':not([inert] *):not([hidden] *):not([aria-hidden="true"] *)';
+const LIVE = ':not([inert] *):not([hidden] *):not([aria-hidden="true"] *):not([data-pane-hidden] *)';
 export const CHAT_TEXTBOX_SEL = '[data-chat-composer] [role="textbox"]' + LIVE;
 export const CHAT_FIELD_SEL = '[data-chat-field]' + LIVE;
 export const SESSION_INPUT_SEL = '[data-composer="input"]' + LIVE;
@@ -12,11 +12,22 @@ export const SESSION_INPUT_SEL = '[data-composer="input"]' + LIVE;
 const PLACEHOLDER_RE = /^(?:发消息到|回复\s|在话题中回复|给\s*.+\s*发消息|输入消息|Message |Reply |Ask |Type a message)/i;
 const PLACEHOLDER_NAME_RE = /^(?:发消息到|给\s*)(.+?)(?:\s*发消息)?$/;
 
-const DEFAULT_CONTEXT_LIMIT = 10;
+export const DEFAULT_CONTEXT_LIMIT = 10;
+export const MAX_CONTEXT_LIMIT = 50;
 const MAX_ITEM_CHARS = 420;
 const MAX_TOTAL_CHARS = 4500;
 const META_TTL_MS = 30000;
 const CTX_COUNT_TTL_MS = 10000;
+
+export function cssAttr(value) {
+  return String(value == null ? '' : value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+export function clampContextLimit(limit) {
+  const n = Math.floor(Number(limit));
+  if (!Number.isFinite(n) || n < 1) return DEFAULT_CONTEXT_LIMIT;
+  return Math.max(1, Math.min(MAX_CONTEXT_LIMIT, n));
+}
 
 export function stripPlaceholder(raw) {
   const s = String(raw || '');
@@ -204,14 +215,17 @@ export function resolveInheritedModel({ kind, session, assistant, miraBot, catal
   return fromMiraBot('默认 · Mira Bot');
 }
 
-function sliceAndCapLines(lines, { limit = DEFAULT_CONTEXT_LIMIT, maxChars = MAX_TOTAL_CHARS } = {}) {
-  const cappedLimit = Math.max(1, Math.min(10, Number(limit) || DEFAULT_CONTEXT_LIMIT));
+function sliceAndCapLines(lines, { limit = DEFAULT_CONTEXT_LIMIT, maxChars } = {}) {
+  const cappedLimit = clampContextLimit(limit);
+  const charBudget = typeof maxChars === 'number' && maxChars > 0
+    ? maxChars
+    : Math.max(MAX_TOTAL_CHARS, cappedLimit * MAX_ITEM_CHARS);
   const sliced = (Array.isArray(lines) ? lines : []).slice(-cappedLimit);
   const finalLines = [];
   let total = 0;
   for (let i = sliced.length - 1; i >= 0; i--) {
     const line = sliced[i];
-    if (finalLines.length > 0 && total + line.length + 1 > maxChars) break;
+    if (finalLines.length > 0 && total + line.length + 1 > charBudget) break;
     finalLines.unshift(line);
     total += line.length + 1;
   }
@@ -221,7 +235,7 @@ function sliceAndCapLines(lines, { limit = DEFAULT_CONTEXT_LIMIT, maxChars = MAX
   };
 }
 
-export function formatChatEvents(events, { limit = DEFAULT_CONTEXT_LIMIT, maxChars = MAX_TOTAL_CHARS } = {}) {
+export function formatChatEvents(events, { limit = DEFAULT_CONTEXT_LIMIT, maxChars } = {}) {
   const list = Array.isArray(events) ? events : [];
   const kept = [];
   for (const ev of list) {
@@ -306,21 +320,6 @@ export function createContextReader(host, log) {
     return null;
   }
 
-  async function readWorkspaceActiveSession(target) {
-    const r = await host.interact({ action: 'ui', command: 'workspace.state' }, target).catch(() => null);
-    if (!r || !r.ok || !r.data) return null;
-    const panes = Array.isArray(r.data.panes) ? r.data.panes : [];
-    const activeIdx = typeof r.data.activeIndex === 'number' ? r.data.activeIndex : -1;
-    const activePane = activeIdx >= 0 && panes[activeIdx] && panes[activeIdx].kind === 'session' && panes[activeIdx].sessionKey
-      ? panes[activeIdx]
-      : panes.find((p) => p && p.kind === 'session' && p.sessionKey);
-    if (!activePane) return null;
-    return {
-      sessionKey: String(activePane.sessionKey),
-      workdir: String(activePane.workdir || ''),
-    };
-  }
-
   const sessionTurnMetaCache = new Map();
   async function getSessionTurnMeta(sessionKey) {
     if (!sessionKey) return null;
@@ -355,14 +354,55 @@ export function createContextReader(host, log) {
     return { ok: false, text: '', matched: 0, window: target || 'main' };
   }
 
-  async function readChatComposerLive(target) {
+  async function readSessionComposerLive(mountKey, sessionKey, target) {
+    if (mountKey) {
+      const mSel = `[data-tile-key="${cssAttr(mountKey)}"] [data-composer="input"]${LIVE}`;
+      const p = await probeComposer(mSel, target);
+      if (p.ok && p.matched === 1) {
+        return { ...p, selector: mSel, exact: true };
+      }
+    }
+    if (sessionKey) {
+      const tSel = `[data-tile-key]:has([data-turn-session="${cssAttr(sessionKey)}"]${LIVE}) [data-composer="input"]${LIVE}`;
+      const p = await probeComposer(tSel, target);
+      if (p.ok && p.matched === 1) {
+        return { ...p, selector: tSel, exact: true };
+      }
+    }
+    const p = await probeComposer(SESSION_INPUT_SEL, target);
+    if (p.ok && p.matched > 1) {
+      // Split-pane with multiple visible session composers and no exact tile match:
+      // do not mirror another pane's draft into this session.
+      return { ok: true, text: '', matched: p.matched, window: p.window, selector: SESSION_INPUT_SEL, exact: false };
+    }
+    return { ...p, selector: SESSION_INPUT_SEL, exact: p.ok && p.matched === 1 };
+  }
+
+  async function readChatComposerLive(target, roomId = '') {
+    const rid = String(roomId || '').trim();
+    if (rid) {
+      const exactSel = `[data-chat-composer="${cssAttr(rid)}"] [role="textbox"]${LIVE}`;
+      const exact = await probeComposer(exactSel, target);
+      if (exact.ok && exact.matched === 1) {
+        return {
+          ok: true,
+          raw: exact.text,
+          text: stripPlaceholder(exact.text),
+          selector: exactSel,
+          window: exact.window,
+        };
+      }
+    }
     const primary = await probeComposer(CHAT_TEXTBOX_SEL, target);
     if (primary.ok) {
+      if (rid && primary.matched > 1) {
+        return { ok: true, raw: '', text: '', selector: CHAT_TEXTBOX_SEL, window: primary.window };
+      }
       const cleaned = stripPlaceholder(primary.text);
       if (cleaned) return { ok: true, raw: primary.text, text: cleaned, selector: CHAT_TEXTBOX_SEL, window: primary.window };
       // Double check [data-chat-field] in case textbox returned only placeholder while field holds text.
       const fallback = await probeComposer(CHAT_FIELD_SEL, target);
-      const fbClean = fallback.ok ? stripPlaceholder(fallback.text) : '';
+      const fbClean = (fallback.ok && (!rid || fallback.matched <= 1)) ? stripPlaceholder(fallback.text) : '';
       return {
         ok: true,
         raw: fbClean ? fallback.text : primary.text,
@@ -373,6 +413,9 @@ export function createContextReader(host, log) {
     }
     const fallback = await probeComposer(CHAT_FIELD_SEL, target);
     if (fallback.ok) {
+      if (rid && fallback.matched > 1) {
+        return { ok: true, raw: '', text: '', selector: CHAT_FIELD_SEL, window: fallback.window };
+      }
       return {
         ok: true,
         raw: fallback.text,
@@ -399,8 +442,8 @@ export function createContextReader(host, log) {
       return cached.count;
     }
     try {
-      const res = await fetchActiveContextHistory({ kind, title: '', targetId }, { limit: DEFAULT_CONTEXT_LIMIT });
-      const count = Math.max(0, Math.min(10, Number(res && res.messageCount) || 0));
+      const res = await fetchActiveContextHistory({ kind, title: '', targetId }, { limit: MAX_CONTEXT_LIMIT });
+      const count = Math.max(0, Math.min(MAX_CONTEXT_LIMIT, Number(res && res.messageCount) || 0));
       contextCountCache.set(key, { lastSeq, count, at: Date.now() });
       return count;
     } catch (_) {
@@ -413,26 +456,29 @@ export function createContextReader(host, log) {
     const cur = (nav && nav.current) || {};
     const tab = String(cur.tab || '');
     const layer = cur.layer || null;
+    const navMountKey = cur.mountKey ? String(cur.mountKey) : '';
+    const navSessionKey = cur.sessionKey ? String(cur.sessionKey) : '';
+    const curRoom = cur.room ? String(cur.room).trim() : '';
 
     // Decide fast probe order to avoid unnecessary extra interact round-trips.
-    const likelySession = tab === 'tasks' || Boolean(cur.sessionKey) || layer === 'session';
+    const likelySession = tab === 'tasks' || Boolean(navSessionKey) || layer === 'session';
     let chatBox = { ok: false, raw: '', text: '', selector: '', window: 'main' };
-    let sessionBox = { ok: false, text: '', matched: 0, window: 'main' };
+    let sessionBox = { ok: false, text: '', matched: 0, window: 'main', selector: SESSION_INPUT_SEL };
 
     if (likelySession) {
-      sessionBox = await probeComposer(SESSION_INPUT_SEL, undefined);
-      if (!sessionBox.ok && cur.room) {
-        chatBox = await readChatComposerLive(undefined);
+      sessionBox = await readSessionComposerLive(navMountKey, navSessionKey, undefined);
+      if (!sessionBox.ok && curRoom) {
+        chatBox = await readChatComposerLive(undefined, curRoom);
       }
-    } else if (cur.room) {
-      chatBox = await readChatComposerLive(undefined);
+    } else if (curRoom) {
+      chatBox = await readChatComposerLive(undefined, curRoom);
       if (!chatBox.ok) {
-        sessionBox = await probeComposer(SESSION_INPUT_SEL, undefined);
+        sessionBox = await readSessionComposerLive(navMountKey, navSessionKey, undefined);
       }
     } else {
-      chatBox = await readChatComposerLive(undefined);
+      chatBox = await readChatComposerLive(undefined, '');
       if (!chatBox.ok) {
-        sessionBox = await probeComposer(SESSION_INPUT_SEL, undefined);
+        sessionBox = await readSessionComposerLive(navMountKey, navSessionKey, undefined);
       }
     }
 
@@ -446,8 +492,9 @@ export function createContextReader(host, log) {
     const miraBot = findMiraBot(meta && meta.assistants);
 
     if (sessionDominant) {
-      const wsActive = !cur.sessionKey ? await readWorkspaceActiveSession(undefined) : null;
-      const resolvedKey = cur.sessionKey || (wsActive && wsActive.sessionKey) || (sessionHint && sessionHint.sessionKey) || '';
+      const navSessionKey = cur.sessionKey ? String(cur.sessionKey) : '';
+      const navMountKey = cur.mountKey ? String(cur.mountKey) : '';
+      const resolvedKey = navSessionKey || (sessionHint && sessionHint.sessionKey) || '';
 
       const list = await getSessions(false);
       let picked = null;
@@ -469,6 +516,9 @@ export function createContextReader(host, log) {
       }
 
       const targetId = resolvedKey || (picked && picked.sessionKey) || '';
+      // The sidebar-fallback target (no nav-resolved session) is a display hint only —
+      // the write path must refuse to trust it (cannot prove which tile it belongs to).
+      const targetGuessed = !resolvedKey && Boolean(targetId);
       const turnMeta = (!picked || !picked.model) && targetId ? await getSessionTurnMeta(targetId) : null;
       const fallbackAgent = targetId ? String(targetId).split(':')[0] : '';
       const sessionObj = {
@@ -479,7 +529,6 @@ export function createContextReader(host, log) {
       const title = cleanSessionTitle(picked && picked.title)
         || cleanSessionTitle(sessionHint && sessionHint.title)
         || cleanSessionTitle(turnMeta && turnMeta.title)
-        || (wsActive && wsActive.workdir ? path.basename(wsActive.workdir) : '')
         || (picked && picked.workdir ? path.basename(picked.workdir) : '')
         || (fallbackAgent ? `${fallbackAgent} 工作会话` : '当前工作会话');
       const draftText = sessionBox.ok ? stripPlaceholder(sessionBox.text) : '';
@@ -497,12 +546,15 @@ export function createContextReader(host, log) {
         kind: 'session',
         title,
         targetId,
-        workdir: (wsActive && wsActive.workdir) || (picked && picked.workdir) || '',
+        mountKey: navMountKey,
+        navActiveSessionKey: navSessionKey,
+        targetGuessed,
+        workdir: (picked && picked.workdir) || '',
         agent: sessionObj.agent || '',
         window: 'main',
         tab: tab || 'tasks',
         layer,
-        composerSelector: SESSION_INPUT_SEL,
+        composerSelector: sessionBox.selector || SESSION_INPUT_SEL,
         composerKind: '会话输入框',
         composerFound: sessionBox.ok,
         draftText,
@@ -564,10 +616,11 @@ export function createContextReader(host, log) {
     }
 
     // Fallback: standalone channels window if open.
-    const chBox = await readChatComposerLive('channels');
+    const chState = await host.interact({ action: 'ui', command: 'chat.state' }, 'channels').catch(() => null);
+    const chRoomId = String((chState && chState.data && chState.data.room) || '').trim();
+    const chBox = await readChatComposerLive('channels', chRoomId);
     if (chBox.ok) {
-      const chState = await host.interact({ action: 'ui', command: 'chat.state' }, 'channels').catch(() => null);
-      const roomId = String((chState && chState.data && chState.data.room) || '').trim();
+      const roomId = chRoomId;
       const resolved = roomId ? resolveRoomMeta(roomId, meta) : null;
       const fallbackTitle = extractNameFromPlaceholder(chBox.raw);
       const kind = resolved ? resolved.kind : 'dm';
@@ -630,7 +683,8 @@ export function createContextReader(host, log) {
   }
 
   // Strictly reads ONLY the currently active room or session history.
-  async function fetchActiveContextHistory(activeCtx, { limit = DEFAULT_CONTEXT_LIMIT, maxChars = MAX_TOTAL_CHARS } = {}) {
+  async function fetchActiveContextHistory(activeCtx, { limit = DEFAULT_CONTEXT_LIMIT, maxChars } = {}) {
+    const cappedLimit = clampContextLimit(limit);
     const ctx = activeCtx && activeCtx.kind && activeCtx.kind !== 'none'
       ? activeCtx
       : await detectActiveContext(null);
@@ -647,7 +701,7 @@ export function createContextReader(host, log) {
 
     if (ctx.kind === 'session') {
       try {
-        const fetchLimit = Math.min(20, Math.max(10, Number(limit) || DEFAULT_CONTEXT_LIMIT));
+        const fetchLimit = Math.min(60, Math.max(12, cappedLimit));
         const hReq = 'pa-gh-' + Date.now().toString(36);
         const hRes = await host.request(
           { type: 'getHistory', reqId: hReq, sessionKey: ctx.targetId, limit: fetchLimit },
@@ -662,7 +716,7 @@ export function createContextReader(host, log) {
           if (u) lines.push(`用户：${u}`);
           if (a) lines.push(`助手：${a}`);
         }
-        const formatted = sliceAndCapLines(lines, { limit, maxChars });
+        const formatted = sliceAndCapLines(lines, { limit: cappedLimit, maxChars });
         return {
           kind: 'session',
           title: ctx.title,
@@ -678,14 +732,14 @@ export function createContextReader(host, log) {
 
     try {
       const reqId = 'pa-ch-' + Date.now().toString(36);
-      const fetchLimit = Math.min(40, Math.max(12, Number(limit) + 10));
+      const fetchLimit = Math.min(120, Math.max(15, cappedLimit + 20));
       const res = await host.request(
         { type: 'chatHistory', reqId, room: ctx.targetId, limit: fetchLimit },
         (m) => (m.type === 'chatPage' && m.reqId === reqId ? m : undefined),
         8000,
       );
       const events = (res && Array.isArray(res.events)) ? res.events : [];
-      const formatted = formatChatEvents(events, { limit, maxChars });
+      const formatted = formatChatEvents(events, { limit: cappedLimit, maxChars });
       return {
         kind: ctx.kind,
         title: ctx.title,

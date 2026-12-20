@@ -1,6 +1,6 @@
 // Shared prompt kernel and deterministic safety guards for Poteto Advisor.
 // Derived from pstack (/reframe, /sharpen, /in-your-own-words; MIT License, Lauren Tan 2026)
-// and Rick's Chinese handbook (先对齐 → 再说清楚 → 再验收 → 焊死同类错).
+// and a practical Chinese prompt-engineering workflow (先对齐 → 再说清楚 → 再验收 → 焊死同类错).
 
 export const DEFAULT_STRATEGY_NAME = '土豆姐（默认）';
 
@@ -27,53 +27,52 @@ function resolveStrategyBlock(strategy) {
 
 export const RULE_AUDIT_HARD_LINE = [
   '【规则体检只读硬红线（严禁违反）】',
-  '1. 绝对只读：严禁创建、修改、覆盖或删除任何规则文件（包括全局底线与各助手规则）。',
-  '2. 永久保护：`/Users/rick/个人沉淀/库/规则/全局底线.md` 及其全部底线条目绝对不得出现在「建议删」分类中，只可引用或标为「保留」。',
+  '1. 绝对只读：严禁创建、修改、覆盖或删除任何规则文件或活记忆文件。',
+  '2. 保护不可删底线：用户声明的受保护规则文件及其底线条目绝对不得出现在「建议删」分类中，只可引用或标为「保留」。',
   '3. 只输出对比表（原文摘要 vs 分类 vs 建议改法 vs 理由），分类限定为：建议删 / 改自动检查 / 压成一句话 / 保留。',
   '4. 只审真正在生效的活上下文：严禁扫描历史一次性核对单、`.bak*` 备份文件、`.archive.md` 及 `_archive*` 归档文件。',
 ].join('\n');
 
-export const RULE_FILES_HINT = [
-  '/Users/rick/.gemini/config/plugins/rick-core/rules/AGENTS.md',
-  '/Users/rick/个人沉淀/库/规则/全局底线.md',
-  '/Users/rick/个人沉淀/库/规则/双主力路由与档位表.md',
-  '/Users/rick/.mirasim/chat/assistant-memory/matrix.md',
-].join('、');
+export const RULE_FILES_HINT = '当前工作区规则文件（如 AGENTS.md、CLAUDE.md、.cursorrules、.gemini/）、当前用户 ~/.mirasim 规则与活记忆，以及用户自定义的只读规则路径';
+
+export const PLAIN_TEXT_OUTPUT_RULE = '输出正文必须使用干净纯文本排版，严禁使用 ###、**、__、- [ ]、* 等裸 Markdown 标记：小标题直接写文字并用空行分隔，无序要点用「• 」，任务验收项用「□ 」（已勾选「☑ 」）或数字编号，涉及真实终端命令、文件路径或代码块时原样保留。';
 
 export const SESSION_PROMPTS = {
-  'stuck-general': `【土豆参谋 · 卡壳诊断】
+  stuck: `【土豆参谋 · 卡壳诊断】
 请立刻暂停展开干活，不要改任何文件、不要跑额外任务。仅基于你当前掌握的这段会话上下文，用土豆姐「先对齐（/in-your-own-words）+ 提问升维（/reframe）」方法，帮用户理清下一句该怎么问：
 1. 一句话大白话指出：现在最容易卡壳或还没对齐的地方是什么。
 2. 如果涉及跨领域或用户没词，挑出 2~4 个最管用的内行词（每个一句话人话解释，不必多写）。
 3. 给出 1~2 句「可以直接发出去」的问话（带明确目标、验收或先复述要求，不替用户写长篇正文）。
+4. 建议问话的 \`text\` 遵循纯文本排版：${PLAIN_TEXT_OUTPUT_RULE}
 
 附加参考信息：{selection}
 
-【回写要求】先调用工具 \`poteto_advisor_report_result\` 提交结构化结果（字段：action="stuck", scenario="general", diagnosis, missing, terms:[{term,plain}], suggestions:[{label,text,why}]），然后只用 1 句简短中文告诉用户「诊断已送到右侧土豆参谋面板」即可结束。`,
+【回写要求】先调用工具 \`poteto_advisor_report_result\` 提交结构化结果（字段：action="stuck", diagnosis, missing, terms:[{term,plain}], suggestions:[{label,text,why}]），然后只用 1 句简短中文告诉用户「诊断已送到右侧土豆参谋面板」即可结束。`,
 
-  'polish-general': `【土豆参谋 · 草稿优化】
+  polish: `【土豆参谋 · 草稿优化】
 请不要直接执行草稿里的任务，也不要改任何文件。仅作为「提示词编辑」，用土豆姐「先对齐（/in-your-own-words）+ 加深不做大（/sharpen）+ 同事三件事（目标/力气/怎么算做完/要证据）」把用户的原始草稿改写成可直接发送的扎实问法：
 - 保留用户原意，不乱加无关需求；
 - 补齐：一句话目标、力气档位（默认认真做，不默认拉满）、2~4 条能打勾的「怎么算做完」、要求真跑/截图/输出证据；
 - 若原草稿很模糊，改成「先别动手，先用大白话复述并每次只问一个问题」的对齐式问法；
-- 给出 2~4 个关键改动点（大白话，说清为什么这么改）。
+- 给出 2~4 个关键改动点（大白话，说清为什么这么改）；
+- \`rewritten\` 必须遵循纯文本排版：${PLAIN_TEXT_OUTPUT_RULE}
 
 待改写草稿：{selection}
 
-【回写要求】先调用工具 \`poteto_advisor_report_result\` 提交结构化结果（字段：action="polish", scenario="general", original, rewritten, changes:[string], terms:[{term,plain}], note），然后只用 1 句简短中文告诉用户「优化对比已送到右侧土豆参谋面板」即可结束。`,
+【回写要求】先调用工具 \`poteto_advisor_report_result\` 提交结构化结果（字段：action="polish", original, rewritten, changes:[string], terms:[{term,plain}], note），然后只用 1 句简短中文告诉用户「优化对比已送到右侧土豆参谋面板」即可结束。`,
 
-  'audit-rules': `【土豆参谋 · 规则体检（只读 Context Hygiene）】
+  audit: `【土豆参谋 · 规则体检（只读 Context Hygiene）】
 ${RULE_AUDIT_HARD_LINE}
 
-请只读查看当前正在生效的活规则与活记忆（公共活规则：${RULE_FILES_HINT}；若在具体 Bot 私聊或项目工作会话中，优先联动审该 Bot 设定与活记忆或当前项目规则），按土豆姐倒信任金字塔（第 8 条大扫除）分类体检：
-1. 建议删：代码/系统/已有检查已经守住、过时或重复冗余的规则（再次强调：全局底线.md 条目严禁放入此列）。
+请只读查看当前正在生效的活规则与活记忆（范围：${RULE_FILES_HINT}），按土豆姐倒信任金字塔（第 8 条大扫除）分类体检：
+1. 建议删：代码/系统/已有检查已经守住、过时或重复冗余的规则（用户声明的受保护规则文件与核心硬底线条目严禁放入此列）。
 2. 改自动检查：可以变成语法检查、测试或脚本自动拦住的规则。
 3. 压成一句话：确实只能靠文字交代但目前太啰嗦、发胖的规则或记忆条目。
-4. 保留：不可替代的硬红线（包括全局底线.md）。
+4. 保留：不可替代的硬红线与受保护规则。
 
 附加范围：{selection}
 
-【回写要求】先调用工具 \`poteto_advisor_report_result\` 提交结构化结果（字段：action="audit", scenario="general", summary, filesChecked:[string], rows:[{file,original,category,suggestion,reason}], markdownTable），绝不修改任何规则或记忆文件，然后只用 1 句简短中文告诉用户「只读规则体检对比表已送到右侧土豆参谋面板」即可结束。`,
+【回写要求】先调用工具 \`poteto_advisor_report_result\` 提交结构化结果（字段：action="audit", summary, filesChecked:[string], rows:[{file,original,category,suggestion,reason}], markdownTable），绝不修改任何规则或记忆文件，然后只用 1 句简短中文告诉用户「只读规则体检对比表已送到右侧土豆参谋面板」即可结束。`,
 };
 
 function contextKindLabel(kind) {
@@ -92,7 +91,7 @@ function isNoiseAuditPath(filePath) {
   if (base.includes('.bak')) return true;
   if (base.endsWith('.archive.md')) return true;
   if (parts.some((seg) => seg.includes('_archive'))) return true;
-  if (/^20\d{6}-.*核对单\.md$/.test(base)) return true;
+  if (/^20\d{6}-.*(?:核对单|checklist)\.md$/i.test(base)) return true;
   return false;
 }
 
@@ -112,6 +111,41 @@ function formatBytesShort(bytes) {
   const n = Number(bytes) || 0;
   if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${n} B`;
+}
+
+function basenameOf(p) {
+  const parts = String(p || '').trim().split(/[\\/]+/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : '';
+}
+
+function normalizePathForMatch(p) {
+  return String(p || '').trim().replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/$/, '').toLowerCase();
+}
+
+export function isProtectedAuditRow(file, original, protectedFiles = []) {
+  if (!Array.isArray(protectedFiles) || !protectedFiles.length) return false;
+  const fNorm = normalizePathForMatch(file);
+  const fHasDir = fNorm.includes('/');
+  const fBase = basenameOf(fNorm).toLowerCase();
+  const fStem = fBase.replace(/\.[^.]+$/, '');
+  const oLow = String(original || '').trim().toLowerCase();
+
+  for (const raw of protectedFiles) {
+    const eNorm = normalizePathForMatch(raw);
+    if (!eNorm) continue;
+    const eHasDir = eNorm.includes('/');
+    const eBase = basenameOf(eNorm).toLowerCase();
+    const eStem = eBase.replace(/\.[^.]+$/, '');
+
+    if (fNorm && fNorm === eNorm) return true;
+    if (fHasDir && eHasDir) {
+      if (fNorm.endsWith('/' + eNorm) || eNorm.endsWith('/' + fNorm)) return true;
+      continue;
+    }
+    if (fBase && eBase && (fBase === eBase || (fStem && eStem && fStem === eStem))) return true;
+    if (!fBase && oLow && eBase && oLow.includes(eBase)) return true;
+  }
+  return false;
 }
 
 // Direct-run prompt builder for the local helper when running with an explicit model + quota source.
@@ -143,17 +177,19 @@ export function buildDirectPrompt({
   "missing": "最关键漏掉的1~2个点",
   "terms": [{"term": "内行词", "plain": "一句话大白话解释"}],
   "suggestions": [
-    {"label": "先对齐 / 追问证据（简短标题）", "text": "可直接放进输入框发送的完整问话", "why": "为什么现在问这句最有效"}
+    {"label": "先对齐 / 追问证据（简短标题）", "text": "可直接放进输入框发送的完整问话（干净纯文本排版，不要使用 ###、**、__、- [ ] 等裸 Markdown 符号）", "why": "为什么现在问这句最有效"}
   ]
-}`,
+}
+排版要求：suggestions[].text ${PLAIN_TEXT_OUTPUT_RULE}`,
     polish: `只输出一个合法 JSON 对象（不要多余闲聊），字段如下：
 {
   "original": "原草稿原文",
-  "rewritten": "改写后可直接发送的扎实版本",
+  "rewritten": "改写后可直接发送的扎实版本（干净纯文本排版，不要使用 ###、**、__、- [ ] 等裸 Markdown 符号）",
   "changes": ["改动点1（大白话）", "改动点2"],
   "terms": [{"term": "可选内行词", "plain": "一句话解释"}],
   "note": "一句话提醒（如是否需要补验收或核对数据口径）"
-}`,
+}
+排版要求：rewritten ${PLAIN_TEXT_OUTPUT_RULE}`,
     audit: `只输出一个合法 JSON 对象（不要多余闲聊），字段如下：
 {
   "summary": "一句话体检结论（扫描了几个文件、几条建议、零文件修改）",
@@ -201,12 +237,19 @@ ${jsonRules.polish}`;
   // audit
   if (auditContext && typeof auditContext === 'object') {
     const scope = auditContext.scope || 'global';
-    const scopeLabel = auditContext.scopeLabel || '全机公共活规则';
+    const scopeLabel = auditContext.scopeLabel || '公共活规则';
     const targets = Array.isArray(auditContext.targets) ? auditContext.targets : [];
     const bloated = Array.isArray(auditContext.topBloatedMemories) ? auditContext.topBloatedMemories : [];
+    const protectedList = Array.isArray(auditContext.protectedFiles) ? auditContext.protectedFiles.filter(Boolean) : [];
 
     const sections = [];
     sections.push(`【当前动态体检范围】${scopeLabel}（scope=${scope}）`);
+
+    if (protectedList.length) {
+      sections.push(
+        `【本次永久受保护规则文件（严禁归入「建议删」，只可引用或标为「保留」）】\n${protectedList.map((p, i) => `  ${i + 1}. ${p}`).join('\n')}`,
+      );
+    }
 
     if (scope === 'bot-dm' && auditContext.bot) {
       const b = auditContext.bot;
@@ -218,21 +261,21 @@ ${jsonRules.polish}`;
         `- Bot：${b.name || b.id}（id=${b.id}，agent=${b.agent || '未指定'}，model=${b.model || '未指定'}）`,
         `- 岗位/常驻指令（job）：\n${b.job || '（空）'}`,
         `- 专属规则（rules）：\n${rulesBlock}`,
-        '【本场景体检重点】重点审查该 Bot 的常驻设定（job/rules）与活记忆文件是否过长发胖、重复冗余、过时失效，或与全局底线/全局 AGENTS.md 冲突。',
+        '【本场景体检重点】重点审查该 Bot 的常驻设定（job/rules）与活记忆文件是否过长发胖、重复冗余、过时失效，或与全局规则冲突。',
       ].join('\n'));
     } else if (scope === 'session') {
       sections.push([
         `【当前工作会话目录】${auditContext.workdir || '（未识别工作目录）'}`,
-        '【本场景体检重点】重点对照当前项目的 AGENTS.md / 项目规则包与全局 AGENTS.md、全局底线.md，找出重复搬运、互相打架、过时或可下沉为自动检查的规则。',
+        '【本场景体检重点】重点对照当前工作区的规则文件（AGENTS.md / CLAUDE.md / .cursorrules / .gemini/ 等）与用户全局规则，找出重复搬运、互相打架、过时或可下沉为自动检查的条目。',
       ].join('\n'));
     } else {
       const bloatedBlock = bloated.length
         ? bloated.map((m, i) => `  ${i + 1}. ${m.name}（botId=${m.botId}，${formatBytesShort(m.bytes)} / ${m.lines} 行）— ${m.path}`).join('\n')
         : '  （未检测到可统计的活记忆文件）';
       sections.push([
-        '【全机最“胖”活记忆 Top 5（仅统计真正在生效的顶层 .md，已排除归档与备份）】',
+        '【最占体积的活记忆 Top 5（仅统计真正在生效的顶层 .md，已排除归档与备份）】',
         bloatedBlock,
-        '【本场景体检重点】体检全机公共活规则（AGENTS.md / 全局底线.md / 双主力路由与档位表.md / matrix.md），并在 summary 或对比表中明确提示优先给哪几个最胖的 Bot 活记忆瘦身。',
+        '【本场景体检重点】体检用户 ~/.mirasim 公共活规则、自定义只读规则与活记忆，并在 summary 或对比表中明确提示优先给哪几个最胖的活记忆瘦身。',
       ].join('\n'));
     }
 
@@ -243,7 +286,7 @@ ${jsonRules.polish}`;
             : '文件不存在';
           return `${i + 1}. [${t.label}] ${t.path}（${stat}）`;
         })
-      : ['（未发现目标文件）'];
+      : ['（未发现可扫描的规则文件，可结合当前配置给出通用瘦身建议）'];
     sections.push(`【本次只读扫描目标清单】\n${targetListLines.join('\n')}`);
 
     const excerptBlocks = targets
@@ -265,20 +308,193 @@ ${jsonRules.audit}`;
   return `你是「土豆参谋 🥔」，请做一次只读的规则文件体检大扫除（依据土豆姐倒信任金字塔第 8 条）。
 ${RULE_AUDIT_HARD_LINE}
 
-请只读查看以下真实活规则文件（如存在）：
+请只读查看以下范围内真实存在的活规则文件：
 ${RULE_FILES_HINT}
 
 严禁调用任何写入/编辑/删除工具！只读分析并给出精炼对比表（6~12 行最具价值的条目即可，不要编造不存在的文件内容）。
 ${jsonRules.audit}`;
 }
 
+const DUNDER_IDENTIFIERS = new Set([
+  'init', 'main', 'name', 'file', 'doc', 'dict', 'class', 'proto', 'pycache',
+  'all', 'version', 'future', 'slots', 'new', 'del', 'call', 'str', 'repr',
+  'eq', 'ne', 'lt', 'le', 'gt', 'ge', 'hash', 'len', 'iter', 'next', 'enter',
+  'exit', 'getitem', 'setitem', 'delitem', 'contains', 'getattr', 'setattr',
+  'delattr', 'bool', 'dirname', 'filename', 'esmodule', 'module', 'annotations',
+  'qualname', 'bases', 'mro', 'post_init', 'aenter', 'aexit', 'fspath',
+  'truediv', 'weakref', 'package', 'spec', 'loader', 'cached', 'builtins',
+  'subclasses', 'init_subclass', 'prepare', 'class_getitem', 'missing',
+  'format', 'bytes', 'index', 'await', 'aiter', 'anext', 'copy', 'deepcopy',
+  'reduce', 'getstate', 'setstate', 'sizeof', 'dir',
+]);
+
+const GLOB_TOKEN_RE = new RegExp([
+  '(?<![A-Za-z0-9._~/-])(?:~|\\.\\.?|\\/)?(?:[A-Za-z0-9._-]+\\/)+\\*{1,2}(?:\\/(?:\\*\\*|(?:[A-Za-z0-9._?[\\]-]|\\*(?!\\*))+))+(?![A-Za-z0-9_])',
+  '(?<![A-Za-z0-9._~/-])(?:~|\\.\\.?|\\/)?(?:[A-Za-z0-9._-]+\\/)+\\*{1,2}(?![A-Za-z0-9_*])',
+  '(?<![A-Za-z0-9_*])\\*{2}\\/(?:[A-Za-z0-9._?[\\]-]|\\*(?!\\*)|\\/)+(?![A-Za-z0-9_])',
+  '(?<![A-Za-z0-9_*])\\*\\.[A-Za-z0-9][A-Za-z0-9_.-]*(?![A-Za-z0-9_.])',
+  '(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+(?<!\\*)\\*(?!\\*)[A-Za-z0-9_-]*\\.[A-Za-z0-9][A-Za-z0-9_.-]*(?![A-Za-z0-9_.])',
+].join('|'), 'g');
+
+function stripInlineMarkdownLine(line) {
+  if (!line || (!line.includes('*') && !line.includes('_'))) return line;
+
+  const stash = [];
+  const hold = (token) => {
+    const idx = stash.length;
+    stash.push(token);
+    return `\uE000${idx}\uE001`;
+  };
+
+  let s = line;
+  s = s.replace(/(`+)([^\n]*?)\1/g, (m) => hold(m));
+  s = s.replace(/\/\*(?!\*(?!\s))[^\n]*?(?<!\*)\*\//g, (m) => hold(m));
+  s = s.replace(/(?<![A-Za-z0-9._-])\/\*\*\s[^\n]*?\*\//g, (m) => hold(m));
+  s = s.replace(/https?:\/\/[^\s<>()'"`*]+/g, (m) => {
+    const trimmed = m.replace(/_+$/, '');
+    const tail = m.slice(trimmed.length);
+    return trimmed ? hold(trimmed) + tail : m;
+  });
+  s = s.replace(/(^|[\s(])(--[A-Za-z0-9_-]+=(?:'[^'\n]*'|"[^"\n]*"|[^\s)]+))/g, (_, pre, tok) => pre + hold(tok));
+  s = s.replace(/(?<![A-Za-z0-9])(["'])[^\s"'\n]*[*_][^\s"'\n]*\1/g, (m) => hold(m));
+  // Protect glob patterns without swallowing closing "**" or "*" when bold/italic wraps a directory path like **src/**.
+  s = s.replace(GLOB_TOKEN_RE, (m, offset, str) => {
+    if (m.endsWith('**') && str.slice(Math.max(0, offset - 2), offset) === '**'
+      && str.slice(offset + m.length, offset + m.length + 2) !== '**') {
+      return hold(m.slice(0, -2)) + '**';
+    }
+    if (m.endsWith('*') && !m.endsWith('**')
+      && str.slice(Math.max(0, offset - 1), offset) === '*'
+      && str.slice(Math.max(0, offset - 2), offset) !== '**'
+      && str.slice(offset + m.length, offset + m.length + 1) !== '*') {
+      return hold(m.slice(0, -1)) + '*';
+    }
+    return hold(m);
+  });
+  // Strip outer bold/italic wrapping a single protected glob/path token (e.g. **src/** or **src/**/*.mjs**).
+  s = s.replace(/(?<!\*)\*\*(\uE000\d+\uE001)\*\*(?!\*)/g, '$1');
+  s = s.replace(/(?<!\*)\*(\uE000\d+\uE001)\*(?!\*)/g, '$1');
+  // Protect ASCII paths so underscores inside segments stay intact while outer bold/italic wrappers still strip.
+  s = s.replace(/(?<![A-Za-z0-9._~/-])(?:~|\.\.?|\/)?(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]*/g, (m, offset, str) => {
+    if (m.endsWith('/') && str[offset + m.length] === '*') return m;
+    if (!m.startsWith('/')) {
+      const sym = /^(__|_)(.+)\1$/.exec(m);
+      if (sym && sym[2].includes('/')) return sym[1] + hold(sym[2]) + sym[1];
+    }
+    const lastSlash = m.lastIndexOf('/');
+    const lastSeg = m.slice(lastSlash + 1);
+    if (lastSeg.endsWith('_') && !lastSeg.startsWith('_')) {
+      const core = m.replace(/_+$/, '');
+      const tail = m.slice(core.length);
+      if (core.includes('/') && !core.endsWith('/')) return hold(core) + tail;
+    }
+    return hold(m);
+  });
+  // Protect underscore-prefixed filenames with extensions (_config.yml, __init__.py) and known dunders (__pycache__, __init__).
+  s = s.replace(/(?<![A-Za-z0-9_])_{1,2}[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9]+)+(?![A-Za-z0-9_]|\.[A-Za-z0-9_])/g, (m) => hold(m));
+  s = s.replace(/(?<![A-Za-z0-9_])__([A-Za-z][A-Za-z0-9_]*)__(?![A-Za-z0-9_])/g, (m, inner) => (
+    DUNDER_IDENTIFIERS.has(inner.toLowerCase()) ? hold(m) : m
+  ));
+  s = s.replace(/(?<![A-Za-z0-9_])__[A-Za-z][A-Za-z0-9_]*__(?=\()/g, (m) => hold(m));
+  // Protect compact ASCII exponent & parenthesized multiplication expressions (2**-1, x**n, (a+b)*(c+d)).
+  s = s.replace(
+    /(?:\b[A-Za-z0-9_]+|\([A-Za-z0-9_+\-*/\s]+\))\*\*(?:[+-]?[A-Za-z0-9_]+|\([A-Za-z0-9_+\-*/\s]+\))/g,
+    (m) => hold(m),
+  );
+  s = s.replace(/\([A-Za-z0-9_+\-.\s]+\)(?:\*(?:\([A-Za-z0-9_+\-.\s]+\)|[A-Za-z0-9_]+))+/g, (m) => hold(m));
+
+  s = s.replace(/(?<!\*)\*\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*\*(?!\*)/g, '$1');
+  s = s.replace(/(?<![A-Za-z0-9_])___([^\s_](?:[^_\n]*?[^\s_])?)___(?![A-Za-z0-9_]|\.[A-Za-z0-9])/g, '$1');
+  s = s.replace(/(?<!\*)\*\*([^\s*](?:(?:(?!\*\*)[^\n])*?[^\s*])?)\*\*(?!\*)/g, '$1');
+  s = s.replace(/(?<![A-Za-z0-9_])__([^\s_](?:(?:(?!__)[^\n])*?[^\s_])?)__(?![A-Za-z0-9_(]|\.[A-Za-z0-9])/g, '$1');
+  s = s.replace(/(?<![A-Za-z0-9*])\*([^\s*](?:[^*\n]*?[^\s*])?)\*(?![A-Za-z0-9*])/g, '$1');
+  s = s.replace(/(?<![A-Za-z0-9_])_([^\s_](?:[^_\n]*?[^\s_])?)_(?![A-Za-z0-9_]|\.[A-Za-z0-9])/g, '$1');
+
+  return s.replace(/\uE000(\d+)\uE001/g, (_, idx) => stash[Number(idx)]);
+}
+
+export function cleanMarkdownToPlainText(text) {
+  if (text == null) return '';
+  const normalized = String(text).replace(/\r\n?/g, '\n');
+  if (!normalized) return '';
+
+  const lines = normalized.split('\n');
+  const out = [];
+  let activeFence = null;
+
+  for (const rawLine of lines) {
+    if (activeFence) {
+      out.push(rawLine);
+      const closeMatch = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(rawLine);
+      if (closeMatch && closeMatch[1][0] === activeFence.ch && closeMatch[1].length >= activeFence.len) {
+        activeFence = null;
+      }
+      continue;
+    }
+
+    const openMatch = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/.exec(rawLine);
+    if (openMatch) {
+      const marker = openMatch[1];
+      const info = openMatch[2] || '';
+      if (marker[0] !== '`' || !info.includes('`')) {
+        activeFence = { ch: marker[0], len: marker.length };
+        out.push(rawLine);
+        continue;
+      }
+    }
+
+    const headingMatch = /^[ \t]{0,3}#{1,6}[ \t]+(\S.*?)(?:[ \t]+#+)?[ \t]*$/.exec(rawLine);
+    if (headingMatch) {
+      out.push(stripInlineMarkdownLine(headingMatch[1]));
+      continue;
+    }
+
+    if (/^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(rawLine)) {
+      out.push(rawLine);
+      continue;
+    }
+
+    const taskMatch = /^([ \t]*)[-*][ \t]+\[([ xX]?)\](?:[ \t]+(.*)|[ \t]*)$/.exec(rawLine);
+    if (taskMatch) {
+      const checked = taskMatch[2].toLowerCase() === 'x';
+      const body = taskMatch[3] ? stripInlineMarkdownLine(taskMatch[3]) : '';
+      out.push(`${taskMatch[1]}${checked ? '☑' : '□'}${body ? ' ' + body : ''}`);
+      continue;
+    }
+
+    const bulletMatch = /^([ \t]*)[-*][ \t]+(\S.*)$/.exec(rawLine);
+    if (bulletMatch) {
+      out.push(`${bulletMatch[1]}• ${stripInlineMarkdownLine(bulletMatch[2])}`);
+      continue;
+    }
+
+    out.push(stripInlineMarkdownLine(rawLine));
+  }
+
+  return out.join('\n');
+}
+
+function stripLeadingSuggestionPrefix(raw) {
+  let s = String(raw || '').trim();
+  for (let i = 0; i < 3; i++) {
+    const next = s
+      .replace(/^(?:方案|备选|选项)\s*(?:[A-Za-z]|[0-9]+|[一二三四五])\s*(?:(?:[.:](?!\d)|[：、·\-—)\]])\s*|\s+)/i, '')
+      .replace(/^(?:Option|Choice)\s*(?:[A-Za-z]|[0-9]+)\s*(?:(?:[.:](?!\d)|[：、·\-—)\]])\s*|\s+)/i, '')
+      .replace(/^[(\[（【]?\s*(?:\d+|[一二三四五])\s*(?:[.:](?!\d)|[、：)\]）】])\s*/, '')
+      .trim();
+    if (next === s) break;
+    s = next;
+  }
+  return s;
+}
+
 // Deterministic structural guard (inverse pyramid layer 1):
-// Protects 全局底线 entries from ever appearing as "建议删".
-export function sanitizeAdvisorResult(raw, { action, originalDraft, defaultFilesChecked } = {}) {
+// Protects user-declared protected rule files from ever appearing as "建议删"
+// and normalizes raw Markdown markers out of polish/stuck composer text.
+export function sanitizeAdvisorResult(raw, { action, originalDraft, defaultFilesChecked, protectedFiles } = {}) {
   const act = ['stuck', 'polish', 'audit'].includes(raw?.action || action) ? (raw?.action || action) : 'stuck';
   const out = {
     action: act,
-    scenario: 'general',
     at: Date.now(),
   };
 
@@ -292,9 +508,9 @@ export function sanitizeAdvisorResult(raw, { action, originalDraft, defaultFiles
         })).filter((t) => t.term)
       : [];
     out.suggestions = Array.isArray(raw?.suggestions)
-      ? raw.suggestions.slice(0, 3).map((s, i) => ({
-          label: String(s?.label || `建议问法 ${i + 1}`).trim(),
-          text: String(s?.text || '').trim(),
+      ? raw.suggestions.slice(0, 3).map((s) => ({
+          label: stripLeadingSuggestionPrefix(s?.label) || '建议问法',
+          text: cleanMarkdownToPlainText(String(s?.text || '').trim()).trim(),
           why: String(s?.why || '').trim(),
         })).filter((s) => s.text)
       : [];
@@ -307,7 +523,7 @@ export function sanitizeAdvisorResult(raw, { action, originalDraft, defaultFiles
     }
   } else if (act === 'polish') {
     out.original = String(raw?.original || originalDraft || '').trim();
-    out.rewritten = String(raw?.rewritten || '').trim();
+    out.rewritten = cleanMarkdownToPlainText(String(raw?.rewritten || '').trim()).trim();
     out.changes = Array.isArray(raw?.changes) ? raw.changes.slice(0, 6).map((c) => String(c || '').trim()).filter(Boolean) : [];
     out.terms = Array.isArray(raw?.terms)
       ? raw.terms.slice(0, 5).map((t) => ({
@@ -322,6 +538,7 @@ export function sanitizeAdvisorResult(raw, { action, originalDraft, defaultFiles
     const cleanedFiles = cleanAuditFilesList(raw?.filesChecked);
     out.filesChecked = cleanedFiles.length ? cleanedFiles : cleanAuditFilesList(defaultFilesChecked);
     const rawRows = Array.isArray(raw?.rows) ? raw.rows : [];
+    const protList = Array.isArray(protectedFiles) ? protectedFiles : [];
     let protectedCount = 0;
     out.rows = rawRows.slice(0, 40).map((r) => {
       const file = String(r?.file || '').trim();
@@ -329,16 +546,15 @@ export function sanitizeAdvisorResult(raw, { action, originalDraft, defaultFiles
       let category = String(r?.category || '保留').trim();
       let suggestion = String(r?.suggestion || '').trim();
       let reason = String(r?.reason || '').trim();
-      const isGlobalBaseline = /全局底线/.test(file) || /全局底线/.test(original);
-      if (isGlobalBaseline && /删/.test(category)) {
+      if (isProtectedAuditRow(file, original, protList) && /删/.test(category)) {
         category = '保留';
-        suggestion = '永久保留（全局底线受保护）';
-        reason = (reason ? reason + '；' : '') + '全局底线条目禁止列入建议删除';
+        suggestion = '永久保留（受保护规则文件）';
+        reason = (reason ? reason + '；' : '') + '受保护规则文件条目禁止列入建议删除';
         protectedCount++;
       }
       return { file, original, category, suggestion, reason };
     }).filter((r) => r.file || r.original);
-    if (protectedCount) out.guardTriggered = `已自动保护 ${protectedCount} 条全局底线不被列入建议删除`;
+    if (protectedCount) out.guardTriggered = `已自动保护 ${protectedCount} 条受保护规则不被列入建议删除`;
     out.markdownTable = String(raw?.markdownTable || '').trim() || buildAuditMarkdown(out.rows);
     out.readOnly = true;
   }

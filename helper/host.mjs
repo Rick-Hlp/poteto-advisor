@@ -178,7 +178,7 @@ export class Host {
         (row.kind === 'app' || row.kind === 'slot')
         && row.plugin
         && row.plugin.id
-        && String(row.key || '').endsWith(':' + appId) || String(row.key || '').endsWith(appId)
+        && (String(row.key || '').endsWith(':' + appId) || String(row.key || '').endsWith(appId))
       ) {
         if (row.plugin && row.plugin.id && row.state !== 'disabled' && (row.plugin.id.includes('poteto-advisor') || String(row.key || '').includes('poteto-advisor'))) {
           ids.add(row.plugin.id);

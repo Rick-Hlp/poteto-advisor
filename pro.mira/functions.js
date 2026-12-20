@@ -10,19 +10,66 @@ function buildTable(rows) {
   ].join('\n');
 }
 
+function basenameOf(p) {
+  const parts = String(p || '').trim().split(/[\\/]+/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : '';
+}
+
+function normalizePathForMatch(p) {
+  return String(p || '').trim().replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/$/, '').toLowerCase();
+}
+
+function isProtectedRow(file, original, protectedFiles) {
+  if (!Array.isArray(protectedFiles) || !protectedFiles.length) return false;
+  const fNorm = normalizePathForMatch(file);
+  const fHasDir = fNorm.includes('/');
+  const fBase = basenameOf(fNorm).toLowerCase();
+  const fStem = fBase.replace(/\.[^.]+$/, '');
+  const oLow = String(original || '').trim().toLowerCase();
+
+  for (const raw of protectedFiles) {
+    const eNorm = normalizePathForMatch(raw);
+    if (!eNorm) continue;
+    const eHasDir = eNorm.includes('/');
+    const eBase = basenameOf(eNorm).toLowerCase();
+    const eStem = eBase.replace(/\.[^.]+$/, '');
+
+    if (fNorm && fNorm === eNorm) return true;
+    if (fHasDir && eHasDir) {
+      if (fNorm.endsWith('/' + eNorm) || eNorm.endsWith('/' + fNorm)) return true;
+      continue;
+    }
+    if (fBase && eBase && (fBase === eBase || (fStem && eStem && fStem === eStem))) return true;
+    if (!fBase && oLow && eBase && oLow.includes(eBase)) return true;
+  }
+  return false;
+}
+
+function stripLeadingSuggestionPrefix(raw) {
+  let s = String(raw || '').trim();
+  for (let i = 0; i < 3; i++) {
+    const next = s
+      .replace(/^(?:方案|备选|选项)\s*(?:[A-Za-z]|[0-9]+|[一二三四五])\s*(?:(?:[.:](?!\d)|[：、·\-—)\]])\s*|\s+)/i, '')
+      .replace(/^(?:Option|Choice)\s*(?:[A-Za-z]|[0-9]+)\s*(?:(?:[.:](?!\d)|[：、·\-—)\]])\s*|\s+)/i, '')
+      .replace(/^[(\[（【]?\s*(?:\d+|[一二三四五])\s*(?:[.:](?!\d)|[、：)\]）】])\s*/, '')
+      .trim();
+    if (next === s) break;
+    s = next;
+  }
+  return s;
+}
+
 // Agent tool callback: poteto_advisor_report_result
 export async function reportResult(args, ctx) {
   const a = args && typeof args === 'object' ? args : {};
   const action = ['stuck', 'polish', 'audit'].includes(a.action) ? a.action : 'stuck';
-  const scenario = 'general';
   const payload = {
     id: 'res-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
     action,
-    scenario,
     at: Date.now(),
     execution: {
       channel: 'session',
-      channelLabel: '当前会话（官方通道）',
+      channelLabel: '当前会话（原生通道）',
       modelSourceLabel: '当前会话',
       quotaLabel: '跟随当前会话额度',
     },
@@ -38,8 +85,8 @@ export async function reportResult(args, ctx) {
       ? a.terms.slice(0, 5).map((t) => ({ term: String(t?.term || '').trim(), plain: String(t?.plain || '').trim() })).filter((t) => t.term)
       : [];
     payload.suggestions = Array.isArray(a.suggestions)
-      ? a.suggestions.slice(0, 3).map((s, i) => ({
-          label: String(s?.label || '建议问法 ' + (i + 1)).trim(),
+      ? a.suggestions.slice(0, 3).map((s) => ({
+          label: stripLeadingSuggestionPrefix(s?.label) || '建议问法',
           text: String(s?.text || '').trim(),
           why: String(s?.why || '').trim(),
         })).filter((s) => s.text)
@@ -55,6 +102,15 @@ export async function reportResult(args, ctx) {
   } else {
     payload.summary = String(a.summary || '只读体检完成，未改动任何规则文件。').trim();
     payload.filesChecked = Array.isArray(a.filesChecked) ? a.filesChecked.map((x) => String(x || '').trim()).filter(Boolean) : [];
+    let storedProtected = [];
+    try {
+      const got = await ctx.space.storage.get('helper.protectedFiles');
+      const val = got && typeof got === 'object' && 'value' in got ? got.value : got;
+      if (Array.isArray(val)) storedProtected = val;
+    } catch (_) { /* ignore storage read errors */ }
+    const argProtected = Array.isArray(a.protectedFiles) ? a.protectedFiles : [];
+    const protectedFiles = [...storedProtected, ...argProtected].map((x) => String(x || '').trim()).filter(Boolean);
+
     const rows = Array.isArray(a.rows) ? a.rows.slice(0, 40) : [];
     let protectedCount = 0;
     payload.rows = rows.map((r) => {
@@ -63,15 +119,15 @@ export async function reportResult(args, ctx) {
       let category = String(r?.category || '保留').trim();
       let suggestion = String(r?.suggestion || '').trim();
       let reason = String(r?.reason || '').trim();
-      if ((/全局底线/.test(file) || /全局底线/.test(original)) && /删/.test(category)) {
+      if (isProtectedRow(file, original, protectedFiles) && /删/.test(category)) {
         category = '保留';
-        suggestion = '永久保留（全局底线受保护）';
-        reason = (reason ? reason + '；' : '') + '全局底线条目禁止列入建议删除';
+        suggestion = '永久保留（受保护规则文件）';
+        reason = (reason ? reason + '；' : '') + '受保护规则文件条目禁止列入建议删除';
         protectedCount++;
       }
       return { file, original, category, suggestion, reason };
     }).filter((r) => r.file || r.original);
-    if (protectedCount) payload.guardTriggered = '已自动保护 ' + protectedCount + ' 条全局底线';
+    if (protectedCount) payload.guardTriggered = '已自动保护 ' + protectedCount + ' 条受保护规则';
     payload.markdownTable = String(a.markdownTable || '').trim() || buildTable(payload.rows);
     payload.readOnly = true;
   }
@@ -79,7 +135,12 @@ export async function reportResult(args, ctx) {
   await ctx.space.storage.set('latest.result', payload);
   try {
     const shortMap = { stuck: '有诊断', polish: '已改写', audit: '已体检' };
-    await ctx.space.status.set('advisor', shortMap[action] || '就绪', '土豆参谋 · ' + (shortMap[action] || '新结果已到'));
+    const lineMap = {
+      stuck: '卡壳诊断已送达 · 提问参谋（只回填不发送）',
+      polish: '草稿改写已送达 · 对比后一键回填（不发送）',
+      audit: '只读规则体检完成 · 零文件改动',
+    };
+    await ctx.space.status.set('advisor', shortMap[action] || '就绪', lineMap[action] || '提问参谋与草稿改写（只回填不发送）');
   } catch (_) { /* status update is best effort */ }
   return { ok: true, id: payload.id, stored: 'latest.result' };
 }

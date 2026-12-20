@@ -1,20 +1,40 @@
-// Poteto Advisor Mira right-rail panel (v0.5.0).
-// Strict cross-session isolation, manual draft preservation with conflict resolution,
-// empty/duplicate rewrite guards, live undo conflict checks, global model search,
-// keyboard-safe DOM updates, truthful clipboard fallback, and light/dark contrast sync.
+// Poteto Advisor Mira right-rail panel (v0.7.0).
+// Universal Mira plugin panel with zero-config session basic mode (space.session.send),
+// local helper enhanced mode (macOS + Windows login auto-start), helper version alignment,
+// hoverable quick-guide popover, strict cross-session isolation, manual draft conflict
+// resolution, empty/duplicate rewrite guards, live undo conflict checks, and copy fallback.
 (function () {
   const $ = (id) => document.getElementById(id);
   const el = {
     app: $('app'),
+    topCard: $('topCard'),
     mascotWrap: $('mascotWrap'),
     mascotImg: $('mascotImg'),
+    brandName: $('brandName'),
     helperPill: $('helperPill'),
+    btnQuickGuide: $('btnQuickGuide'),
+    quickGuideCard: $('quickGuideCard'),
+    guideTitleText: $('guideTitleText'),
+    guideBadgeText: $('guideBadgeText'),
+    btnGuideLang: $('btnGuideLang'),
+    guideBodyZh: $('guideBodyZh'),
+    guideBodyEn: $('guideBodyEn'),
+    btnCloseQuickGuide: $('btnCloseQuickGuide'),
     bindingBar: $('bindingBar'),
     bindDot: $('bindDot'),
     bindText: $('bindText'),
+    ctxPicker: $('ctxPicker'),
     ctxToggleWrap: $('ctxToggleWrap'),
     ctxToggle: $('ctxToggle'),
+    btnCtxLimit: $('btnCtxLimit'),
     ctxToggleLabel: $('ctxToggleLabel'),
+    ctxLimitMenu: $('ctxLimitMenu'),
+    ctxLimitMeta: $('ctxLimitMeta'),
+    ctxLimitPresets: $('ctxLimitPresets'),
+    ctxLimitInput: $('ctxLimitInput'),
+    btnCtxLimitApply: $('btnCtxLimitApply'),
+    ctxLimitWarn: $('ctxLimitWarn'),
+    ctxLimitErr: $('ctxLimitErr'),
     btnRefresh: $('btnRefresh'),
     draftDirtyTag: $('draftDirtyTag'),
     btnReadDraft: $('btnReadDraft'),
@@ -41,10 +61,22 @@
     crossSessionText: $('crossSessionText'),
     btnDismissCross: $('btnDismissCross'),
     offlineBar: $('offlineBar'),
+    offlineMsg: $('offlineMsg'),
     btnReconnect: $('btnReconnect'),
+    btnCopyInstallCmd: $('btnCopyInstallCmd'),
     btnToggleHelp: $('btnToggleHelp'),
     offlineHelp: $('offlineHelp'),
+    offlineCmdTitle: $('offlineCmdTitle'),
+    offlineOsTabs: $('offlineOsTabs'),
+    btnOsMac: $('btnOsMac'),
+    btnOsWin: $('btnOsWin'),
+    offlineStoreCmd: $('offlineStoreCmd'),
+    versionBar: $('versionBar'),
+    versionMsg: $('versionMsg'),
+    btnCopyUpgradeCmd: $('btnCopyUpgradeCmd'),
+    btnDismissVersion: $('btnDismissVersion'),
     manualCopyBar: $('manualCopyBar'),
+    manualCopyHint: $('manualCopyHint'),
     manualCopyText: $('manualCopyText'),
     btnCloseManualCopy: $('btnCloseManualCopy'),
     btnAudit: $('btnAudit'),
@@ -84,12 +116,30 @@
     resultArea: $('resultArea'),
   };
 
+  function detectWindowsPlatform() {
+    if (typeof navigator === 'undefined' || !navigator) return false;
+    return /win/i.test(String(navigator.platform || '')) || /Windows/i.test(String(navigator.userAgent || ''));
+  }
+
+  const PANEL_VERSION = '0.7.0';
+  const IS_WINDOWS = detectWindowsPlatform();
+  const STORE_INSTALL_CMD_MAC = 'H=$(find ~/.mirasim/plugins/cache -path \'*poteto-advisor*/helper/install.mjs\' 2>/dev/null | sort -V | tail -n 1) && [ -n "$H" ] && ELECTRON_RUN_AS_NODE=1 /Applications/Mira.app/Contents/MacOS/Mira "$H"';
+  const STORE_INSTALL_CMD_WIN = [
+    '$h=(Get-ChildItem "$env:USERPROFILE\\.mirasim\\plugins\\cache" -Recurse -Filter install.mjs -ErrorAction SilentlyContinue',
+    '| Where-Object { $_.FullName -like \'*poteto-advisor*\\helper\\install.mjs\' }',
+    '| Sort-Object LastWriteTime | Select-Object -Last 1).FullName;',
+    'if ($h) { try { $env:ELECTRON_RUN_AS_NODE=\'1\'; & "$env:LOCALAPPDATA\\Programs\\Mira\\Mira.exe" $h | Out-Host }',
+    'finally { Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue } }',
+  ].join(' ');
   const AUTO_MODEL_VALUE = '__auto__';
   const LEGACY_SESSION_VALUE = '__session__';
   const DEFAULT_STRATEGY_ID = '土豆姐（默认）';
   const HB_OFFLINE_MS = 40000;
   const DEFAULT_CONTEXT_LIMIT = 10;
-  const STATUS_TOOLTIP = '土豆参谋 · 改草稿 / 想下一句';
+  const MAX_CONTEXT_LIMIT = 50;
+  const CONTEXT_LIMIT_WARN_THRESHOLD = 20;
+  const MAX_REMEMBERED_CTX_TARGETS = 100;
+  const STATUS_TOOLTIP = '提问参谋与草稿改写（只回填不发送）：诊断卡点、改写提问、只读体检规则';
   const STATUS_THROTTLE_MS = 2200;
   const VALID_MODES = ['default', 'follow', 'custom'];
   const MODE_SCOPE_HINTS = {
@@ -145,7 +195,7 @@
     catalog: null,
     activeContext: null,
     strategies: [{ id: DEFAULT_STRATEGY_ID, name: DEFAULT_STRATEGY_ID, fallback: true }],
-    strategyDir: '/Users/rick/个人沉淀/库/参谋策略',
+    strategyDir: '~/.mirasim/poteto-advisor/strategies',
     selectedStrategy: DEFAULT_STRATEGY_ID,
     strategyFallbackNotice: '',
     strategyMenuOpen: false,
@@ -161,9 +211,12 @@
     modelSearch: '',
     includeContext: true,
     contextLimit: DEFAULT_CONTEXT_LIMIT,
+    contextLimitByTarget: new Map(),
+    ctxMenuOpen: false,
     busy: false,
     busyStartedAt: 0,
     busyTimerId: null,
+    runEpoch: 0,
     pendingRequest: null,
     cancelledReqIds: new Set(),
     suppressedPolls: [],
@@ -173,6 +226,13 @@
     crossSessionMsg: '',
     crossSessionTargetKey: '',
     offlineHelpOpen: false,
+    installOs: IS_WINDOWS ? 'win' : 'mac',
+    guideOpen: false,
+    guidePinned: false,
+    guideLang: (typeof navigator !== 'undefined' && navigator && /^en\b/i.test(String(navigator.language || ''))) ? 'en' : 'zh',
+    guideShowTimer: null,
+    guideHideTimer: null,
+    versionDismissed: '',
     lastResult: null,
     lastResultId: '',
     resultsByTarget: new Map(),
@@ -202,6 +262,160 @@
 
   function normText(s) {
     return String(s || '').replace(/\s+/g, ' ').trim();
+  }
+
+  const DUNDER_IDENTIFIERS = new Set([
+    'init', 'main', 'name', 'file', 'doc', 'dict', 'class', 'proto', 'pycache',
+    'all', 'version', 'future', 'slots', 'new', 'del', 'call', 'str', 'repr',
+    'eq', 'ne', 'lt', 'le', 'gt', 'ge', 'hash', 'len', 'iter', 'next', 'enter',
+    'exit', 'getitem', 'setitem', 'delitem', 'contains', 'getattr', 'setattr',
+    'delattr', 'bool', 'dirname', 'filename', 'esmodule', 'module', 'annotations',
+    'qualname', 'bases', 'mro', 'post_init', 'aenter', 'aexit', 'fspath',
+    'truediv', 'weakref', 'package', 'spec', 'loader', 'cached', 'builtins',
+    'subclasses', 'init_subclass', 'prepare', 'class_getitem', 'missing',
+    'format', 'bytes', 'index', 'await', 'aiter', 'anext', 'copy', 'deepcopy',
+    'reduce', 'getstate', 'setstate', 'sizeof', 'dir',
+  ]);
+
+  const GLOB_TOKEN_RE = new RegExp([
+    '(?<![A-Za-z0-9._~/-])(?:~|\\.\\.?|\\/)?(?:[A-Za-z0-9._-]+\\/)+\\*{1,2}(?:\\/(?:\\*\\*|(?:[A-Za-z0-9._?[\\]-]|\\*(?!\\*))+))+(?![A-Za-z0-9_])',
+    '(?<![A-Za-z0-9._~/-])(?:~|\\.\\.?|\\/)?(?:[A-Za-z0-9._-]+\\/)+\\*{1,2}(?![A-Za-z0-9_*])',
+    '(?<![A-Za-z0-9_*])\\*{2}\\/(?:[A-Za-z0-9._?[\\]-]|\\*(?!\\*)|\\/)+(?![A-Za-z0-9_])',
+    '(?<![A-Za-z0-9_*])\\*\\.[A-Za-z0-9][A-Za-z0-9_.-]*(?![A-Za-z0-9_.])',
+    '(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+(?<!\\*)\\*(?!\\*)[A-Za-z0-9_-]*\\.[A-Za-z0-9][A-Za-z0-9_.-]*(?![A-Za-z0-9_.])',
+  ].join('|'), 'g');
+
+  function stripInlineMarkdownLine(line) {
+    if (!line || (!line.includes('*') && !line.includes('_'))) return line;
+
+    const stash = [];
+    const hold = (token) => {
+      const idx = stash.length;
+      stash.push(token);
+      return `\uE000${idx}\uE001`;
+    };
+
+    let s = line;
+    s = s.replace(/(`+)([^\n]*?)\1/g, (m) => hold(m));
+    s = s.replace(/\/\*(?!\*(?!\s))[^\n]*?(?<!\*)\*\//g, (m) => hold(m));
+    s = s.replace(/(?<![A-Za-z0-9._-])\/\*\*\s[^\n]*?\*\//g, (m) => hold(m));
+    s = s.replace(/https?:\/\/[^\s<>()'"`*]+/g, (m) => {
+      const trimmed = m.replace(/_+$/, '');
+      const tail = m.slice(trimmed.length);
+      return trimmed ? hold(trimmed) + tail : m;
+    });
+    s = s.replace(/(^|[\s(])(--[A-Za-z0-9_-]+=(?:'[^'\n]*'|"[^"\n]*"|[^\s)]+))/g, (_, pre, tok) => pre + hold(tok));
+    s = s.replace(/(?<![A-Za-z0-9])(["'])[^\s"'\n]*[*_][^\s"'\n]*\1/g, (m) => hold(m));
+    s = s.replace(GLOB_TOKEN_RE, (m, offset, str) => {
+      if (m.endsWith('**') && str.slice(Math.max(0, offset - 2), offset) === '**'
+        && str.slice(offset + m.length, offset + m.length + 2) !== '**') {
+        return hold(m.slice(0, -2)) + '**';
+      }
+      if (m.endsWith('*') && !m.endsWith('**')
+        && str.slice(Math.max(0, offset - 1), offset) === '*'
+        && str.slice(Math.max(0, offset - 2), offset) !== '**'
+        && str.slice(offset + m.length, offset + m.length + 1) !== '*') {
+        return hold(m.slice(0, -1)) + '*';
+      }
+      return hold(m);
+    });
+    s = s.replace(/(?<!\*)\*\*(\uE000\d+\uE001)\*\*(?!\*)/g, '$1');
+    s = s.replace(/(?<!\*)\*(\uE000\d+\uE001)\*(?!\*)/g, '$1');
+    s = s.replace(/(?<![A-Za-z0-9._~/-])(?:~|\.\.?|\/)?(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]*/g, (m, offset, str) => {
+      if (m.endsWith('/') && str[offset + m.length] === '*') return m;
+      if (!m.startsWith('/')) {
+        const sym = /^(__|_)(.+)\1$/.exec(m);
+        if (sym && sym[2].includes('/')) return sym[1] + hold(sym[2]) + sym[1];
+      }
+      const lastSlash = m.lastIndexOf('/');
+      const lastSeg = m.slice(lastSlash + 1);
+      if (lastSeg.endsWith('_') && !lastSeg.startsWith('_')) {
+        const core = m.replace(/_+$/, '');
+        const tail = m.slice(core.length);
+        if (core.includes('/') && !core.endsWith('/')) return hold(core) + tail;
+      }
+      return hold(m);
+    });
+    s = s.replace(/(?<![A-Za-z0-9_])_{1,2}[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9]+)+(?![A-Za-z0-9_]|\.[A-Za-z0-9_])/g, (m) => hold(m));
+    s = s.replace(/(?<![A-Za-z0-9_])__([A-Za-z][A-Za-z0-9_]*)__(?![A-Za-z0-9_])/g, (m, inner) => (
+      DUNDER_IDENTIFIERS.has(inner.toLowerCase()) ? hold(m) : m
+    ));
+    s = s.replace(/(?<![A-Za-z0-9_])__[A-Za-z][A-Za-z0-9_]*__(?=\()/g, (m) => hold(m));
+    s = s.replace(
+      /(?:\b[A-Za-z0-9_]+|\([A-Za-z0-9_+\-*/\s]+\))\*\*(?:[+-]?[A-Za-z0-9_]+|\([A-Za-z0-9_+\-*/\s]+\))/g,
+      (m) => hold(m),
+    );
+    s = s.replace(/\([A-Za-z0-9_+\-.\s]+\)(?:\*(?:\([A-Za-z0-9_+\-.\s]+\)|[A-Za-z0-9_]+))+/g, (m) => hold(m));
+
+    s = s.replace(/(?<!\*)\*\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*\*(?!\*)/g, '$1');
+    s = s.replace(/(?<![A-Za-z0-9_])___([^\s_](?:[^_\n]*?[^\s_])?)___(?![A-Za-z0-9_]|\.[A-Za-z0-9])/g, '$1');
+    s = s.replace(/(?<!\*)\*\*([^\s*](?:(?:(?!\*\*)[^\n])*?[^\s*])?)\*\*(?!\*)/g, '$1');
+    s = s.replace(/(?<![A-Za-z0-9_])__([^\s_](?:(?:(?!__)[^\n])*?[^\s_])?)__(?![A-Za-z0-9_(]|\.[A-Za-z0-9])/g, '$1');
+    s = s.replace(/(?<![A-Za-z0-9*])\*([^\s*](?:[^*\n]*?[^\s*])?)\*(?![A-Za-z0-9*])/g, '$1');
+    s = s.replace(/(?<![A-Za-z0-9_])_([^\s_](?:[^_\n]*?[^\s_])?)_(?![A-Za-z0-9_]|\.[A-Za-z0-9])/g, '$1');
+
+    return s.replace(/\uE000(\d+)\uE001/g, (_, idx) => stash[Number(idx)]);
+  }
+
+  function cleanMarkdownToPlainText(text) {
+    if (text == null) return '';
+    const normalized = String(text).replace(/\r\n?/g, '\n');
+    if (!normalized) return '';
+
+    const lines = normalized.split('\n');
+    const out = [];
+    let activeFence = null;
+
+    for (const rawLine of lines) {
+      if (activeFence) {
+        out.push(rawLine);
+        const closeMatch = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(rawLine);
+        if (closeMatch && closeMatch[1][0] === activeFence.ch && closeMatch[1].length >= activeFence.len) {
+          activeFence = null;
+        }
+        continue;
+      }
+
+      const openMatch = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/.exec(rawLine);
+      if (openMatch) {
+        const marker = openMatch[1];
+        const info = openMatch[2] || '';
+        if (marker[0] !== '`' || !info.includes('`')) {
+          activeFence = { ch: marker[0], len: marker.length };
+          out.push(rawLine);
+          continue;
+        }
+      }
+
+      const headingMatch = /^[ \t]{0,3}#{1,6}[ \t]+(\S.*?)(?:[ \t]+#+)?[ \t]*$/.exec(rawLine);
+      if (headingMatch) {
+        out.push(stripInlineMarkdownLine(headingMatch[1]));
+        continue;
+      }
+
+      if (/^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(rawLine)) {
+        out.push(rawLine);
+        continue;
+      }
+
+      const taskMatch = /^([ \t]*)[-*][ \t]+\[([ xX]?)\](?:[ \t]+(.*)|[ \t]*)$/.exec(rawLine);
+      if (taskMatch) {
+        const checked = taskMatch[2].toLowerCase() === 'x';
+        const body = taskMatch[3] ? stripInlineMarkdownLine(taskMatch[3]) : '';
+        out.push(`${taskMatch[1]}${checked ? '☑' : '□'}${body ? ' ' + body : ''}`);
+        continue;
+      }
+
+      const bulletMatch = /^([ \t]*)[-*][ \t]+(\S.*)$/.exec(rawLine);
+      if (bulletMatch) {
+        out.push(`${bulletMatch[1]}• ${stripInlineMarkdownLine(bulletMatch[2])}`);
+        continue;
+      }
+
+      out.push(stripInlineMarkdownLine(rawLine));
+    }
+
+    return out.join('\n');
   }
 
   function hasFn(obj, name) {
@@ -381,12 +595,12 @@
       stopBusyTimer();
       state.busyTimerId = setInterval(updateBusyTimerLabel, 200);
       if (el.busyBar && el.busyBar.classList) el.busyBar.classList.remove('hidden');
-      updateHostStatus('思考中…', true);
+      updateHostStatus('思考中', true);
     } else {
       stopBusyTimer();
       state.busyStartedAt = 0;
       if (el.busyBar && el.busyBar.classList) el.busyBar.classList.add('hidden');
-      updateHostStatus(state.helperOnline ? '在线' : '未连接', false);
+      updateHostStatus(state.helperOnline ? '在线' : (canSessionSend() ? '基础' : '未连接'), false);
     }
     refreshHistoryBanner();
   }
@@ -403,6 +617,9 @@
 
   function showManualCopy(text) {
     if (!el.manualCopyBar || !el.manualCopyText) return;
+    if (el.manualCopyHint) {
+      el.manualCopyHint.textContent = `自动复制失败，请手动全选下方内容按 ${IS_WINDOWS ? 'Ctrl+C' : 'Cmd+C'}`;
+    }
     el.manualCopyText.value = String(text || '');
     if (el.manualCopyBar.classList) el.manualCopyBar.classList.remove('hidden');
     safeFocus(el.manualCopyText);
@@ -427,6 +644,26 @@
     return state.sdkBound;
   }
 
+  function canSessionSend() {
+    return Boolean(refreshSdkBound() && hasSpace && space.session && hasFn(space.session, 'send'));
+  }
+
+  function compareSemver(a, b) {
+    const parse = (v) => String(v || '').trim().replace(/^v/i, '').split('-')[0].split('.').map((n) => Number.parseInt(n, 10) || 0);
+    const pa = parse(a);
+    const pb = parse(b);
+    for (let i = 0; i < 3; i++) {
+      const diff = (pa[i] || 0) - (pb[i] || 0);
+      if (diff !== 0) return diff > 0 ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function isHelperOutdated() {
+    const hv = state.helperInfo && typeof state.helperInfo.v === 'string' ? state.helperInfo.v.trim() : '';
+    return Boolean(state.helperOnline && hv && compareSemver(hv, PANEL_VERSION) < 0);
+  }
+
   function effectiveBinding() {
     const ctx = state.helperOnline && state.activeContext && state.activeContext.kind && state.activeContext.kind !== 'none'
       ? state.activeContext
@@ -445,7 +682,7 @@
         draftText: typeof ctx.draftText === 'string' ? ctx.draftText : '',
         draftWhere: ctx.draftWhere || `${label} · ${title}`,
         inheritedModel: ctx.inheritedModel || null,
-        contextCount: typeof ctx.contextCount === 'number' ? Math.max(0, Math.min(10, ctx.contextCount)) : null,
+        contextCount: typeof ctx.contextCount === 'number' ? Math.max(0, Math.min(MAX_CONTEXT_LIMIT, ctx.contextCount)) : null,
         workdir: ctx.workdir || '',
         isChat: ctx.kind === 'dm' || ctx.kind === 'group' || ctx.kind === 'general',
         source: 'helper',
@@ -515,8 +752,8 @@
     }
     return {
       btnLabel: '体检公共规则',
-      scopeShort: '全机公共活规则',
-      scopeHint: '范围：全机公共活规则 · 零文件改动',
+      scopeShort: '公共活规则',
+      scopeHint: '范围：公共活规则 · 零文件改动',
     };
   }
 
@@ -675,15 +912,125 @@
     return state.helperOnline;
   }
 
+  function getStoreInstallCmd(osKey) {
+    const key = osKey || state.installOs || (IS_WINDOWS ? 'win' : 'mac');
+    return key === 'win' ? STORE_INSTALL_CMD_WIN : STORE_INSTALL_CMD_MAC;
+  }
+
+  function clearGuideTimers() {
+    if (state.guideShowTimer !== null) {
+      clearTimeout(state.guideShowTimer);
+      state.guideShowTimer = null;
+    }
+    if (state.guideHideTimer !== null) {
+      clearTimeout(state.guideHideTimer);
+      state.guideHideTimer = null;
+    }
+  }
+
+  function renderQuickGuideLang() {
+    const isEn = state.guideLang === 'en';
+    if (el.guideTitleText) el.guideTitleText.textContent = isEn ? 'Poteto Advisor · Guide' : '土豆参谋 · 使用说明';
+    if (el.guideBadgeText) el.guideBadgeText.textContent = isEn ? 'Fill only, no send' : '只回填不发送';
+    if (el.btnGuideLang) el.btnGuideLang.textContent = isEn ? '中文' : 'EN';
+    if (el.guideBodyZh && el.guideBodyZh.classList) el.guideBodyZh.classList.toggle('hidden', isEn);
+    if (el.guideBodyEn && el.guideBodyEn.classList) el.guideBodyEn.classList.toggle('hidden', !isEn);
+  }
+
+  function setQuickGuideOpen(open, opts = {}) {
+    clearGuideTimers();
+    const next = Boolean(open);
+    state.guideOpen = next;
+    if (!next) {
+      state.guidePinned = false;
+    } else if (typeof opts.pinned === 'boolean') {
+      state.guidePinned = opts.pinned;
+    }
+    if (next) {
+      renderQuickGuideLang();
+      if (state.ctxMenuOpen) setCtxMenuOpen(false);
+      if (state.strategyMenuOpen) setStrategyMenuOpen(false);
+    }
+    if (el.quickGuideCard && el.quickGuideCard.classList) {
+      el.quickGuideCard.classList.toggle('hidden', !next);
+    }
+    if (el.btnQuickGuide) {
+      if (el.btnQuickGuide.classList) el.btnQuickGuide.classList.toggle('is-active', next);
+      setAttr(el.btnQuickGuide, 'aria-expanded', String(next));
+    }
+    if (!next && opts.returnFocus) {
+      safeFocus(el.btnQuickGuide);
+    }
+  }
+
+  function scheduleQuickGuideShow() {
+    if (state.guideHideTimer !== null) {
+      clearTimeout(state.guideHideTimer);
+      state.guideHideTimer = null;
+    }
+    if (state.guideOpen) return;
+    if (state.guideShowTimer !== null) clearTimeout(state.guideShowTimer);
+    state.guideShowTimer = setTimeout(() => {
+      state.guideShowTimer = null;
+      setQuickGuideOpen(true);
+    }, 120);
+  }
+
+  function scheduleQuickGuideHide() {
+    if (state.guideShowTimer !== null) {
+      clearTimeout(state.guideShowTimer);
+      state.guideShowTimer = null;
+    }
+    if (state.guidePinned || !state.guideOpen) return;
+    if (state.guideHideTimer !== null) clearTimeout(state.guideHideTimer);
+    state.guideHideTimer = setTimeout(() => {
+      state.guideHideTimer = null;
+      if (!state.guidePinned) setQuickGuideOpen(false);
+    }, 180);
+  }
+
   function renderOfflineBar() {
     if (!el.offlineBar || !el.offlineBar.classList) return;
     const show = Boolean(state.initialized && !state.helperOnline);
     el.offlineBar.classList.toggle('hidden', !show);
+    if (show && el.offlineMsg) {
+      el.offlineMsg.textContent = canSessionSend()
+        ? '基础功能开箱即用（走当前工作会话 + 一键复制）；如需自动抓框、一键回填与抽屉切模型，请安装本机助手（支持 macOS / Windows 开机自启）。'
+        : '本机助手未连接：在工作会话旁打开即可开箱使用基础功能；如需私聊/群聊、自动抓框、一键回填与抽屉切模型，请安装本机助手（支持 macOS / Windows 开机自启）。';
+    }
+    const osKey = state.installOs === 'win' ? 'win' : 'mac';
+    const activeCmd = getStoreInstallCmd(osKey);
+    if (el.offlineCmdTitle) {
+      el.offlineCmdTitle.textContent = osKey === 'win'
+        ? '商店用户一键安装（Windows PowerShell，复用 Mira 内置 Node）：'
+        : '商店用户一键安装（macOS 终端，复用 Mira 内置 Node）：';
+    }
+    if (el.btnOsMac && el.btnOsMac.classList) {
+      el.btnOsMac.classList.toggle('active', osKey === 'mac');
+      setAttr(el.btnOsMac, 'aria-selected', String(osKey === 'mac'));
+    }
+    if (el.btnOsWin && el.btnOsWin.classList) {
+      el.btnOsWin.classList.toggle('active', osKey === 'win');
+      setAttr(el.btnOsWin, 'aria-selected', String(osKey === 'win'));
+    }
+    if (el.offlineStoreCmd && el.offlineStoreCmd.textContent !== activeCmd) {
+      el.offlineStoreCmd.textContent = activeCmd;
+    }
     if (el.offlineHelp && el.offlineHelp.classList) {
       el.offlineHelp.classList.toggle('hidden', !(show && state.offlineHelpOpen));
     }
     if (el.btnToggleHelp) {
       setAttr(el.btnToggleHelp, 'aria-expanded', String(Boolean(show && state.offlineHelpOpen)));
+    }
+  }
+
+  function renderVersionBar() {
+    if (!el.versionBar || !el.versionBar.classList) return;
+    const hv = state.helperInfo && typeof state.helperInfo.v === 'string' ? state.helperInfo.v.trim() : '';
+    const show = Boolean(state.initialized && isHelperOutdated() && state.versionDismissed !== hv);
+    el.versionBar.classList.toggle('hidden', !show);
+    if (show && el.versionMsg) {
+      el.versionMsg.textContent = `本机助手版本落后（当前 v${hv}，面板 v${PANEL_VERSION}）：请重新运行助手安装脚本同步升级，避免继续运行旧快照。`;
     }
   }
 
@@ -693,19 +1040,153 @@
     if (el.auditScopeHint) el.auditScopeHint.textContent = meta.scopeHint;
   }
 
+  function ctxTargetKey(b) {
+    if (b && b.targetId) return String(b.targetId);
+    return (b && b.targetKey) || 'none';
+  }
+
+  function clampCtxLimitValue(v) {
+    const n = Math.round(Number(v));
+    if (!Number.isFinite(n)) return DEFAULT_CONTEXT_LIMIT;
+    return Math.max(1, Math.min(MAX_CONTEXT_LIMIT, n));
+  }
+
+  function parseContextLimitInput(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s || !/^[+-]?\d+(?:\.\d+)?$/.test(s)) {
+      return { ok: false, error: '请输入 1～50 之间的整数' };
+    }
+    const num = Math.round(Number(s));
+    if (!Number.isFinite(num)) {
+      return { ok: false, error: '请输入 1～50 之间的整数' };
+    }
+    if (num < 1) return { ok: true, value: 1, clamped: true, clampDir: 'min' };
+    if (num > MAX_CONTEXT_LIMIT) return { ok: true, value: MAX_CONTEXT_LIMIT, clamped: true, clampDir: 'max' };
+    return { ok: true, value: num, clamped: String(num) !== s, clampDir: '' };
+  }
+
+  function getContextLimitForBinding(b) {
+    const key = ctxTargetKey(b);
+    const saved = state.contextLimitByTarget.get(key);
+    if (typeof saved === 'number' && Number.isFinite(saved) && saved >= 1 && saved <= MAX_CONTEXT_LIMIT) {
+      return Math.round(saved);
+    }
+    return DEFAULT_CONTEXT_LIMIT;
+  }
+
+  function setContextLimitForBinding(b, nextLimit) {
+    const key = ctxTargetKey(b);
+    const val = clampCtxLimitValue(nextLimit);
+    if (state.contextLimitByTarget.has(key)) state.contextLimitByTarget.delete(key);
+    state.contextLimitByTarget.set(key, val);
+    while (state.contextLimitByTarget.size > MAX_REMEMBERED_CTX_TARGETS) {
+      const oldest = state.contextLimitByTarget.keys().next().value;
+      if (oldest === undefined) break;
+      state.contextLimitByTarget.delete(oldest);
+    }
+    state.contextLimit = val;
+    return val;
+  }
+
+  function setCtxLimitError(msg) {
+    if (!el.ctxLimitErr) return;
+    const text = String(msg || '').trim();
+    el.ctxLimitErr.textContent = text;
+    if (el.ctxLimitErr.classList) el.ctxLimitErr.classList.toggle('hidden', !text);
+  }
+
+  function updateCtxLimitWarn(numToCheck) {
+    if (!el.ctxLimitWarn) return;
+    const show = typeof numToCheck === 'number' && Number.isFinite(numToCheck) && numToCheck > CONTEXT_LIMIT_WARN_THRESHOLD;
+    if (show) el.ctxLimitWarn.textContent = '条数越多耗时与额度越高';
+    if (el.ctxLimitWarn.classList) el.ctxLimitWarn.classList.toggle('hidden', !show);
+  }
+
+  function renderCtxLimitMenu(b, limit) {
+    if (el.ctxLimitMeta) {
+      if (typeof b.contextCount === 'number') {
+        el.ctxLimitMeta.textContent = b.contextCount === 0
+          ? '本会话暂无消息'
+          : `本会话共 ${b.contextCount} 条`;
+      } else {
+        el.ctxLimitMeta.textContent = '仅记住本会话';
+      }
+    }
+    if (el.ctxLimitPresets && hasFn(el.ctxLimitPresets, 'querySelectorAll')) {
+      el.ctxLimitPresets.querySelectorAll('[data-ctx-preset]').forEach((btn) => {
+        const val = Number(btn && btn.dataset && btn.dataset.ctxPreset);
+        if (btn && btn.classList) btn.classList.toggle('active', val === limit);
+      });
+    }
+    const inputFocused = typeof document !== 'undefined' && document.activeElement === el.ctxLimitInput;
+    if (el.ctxLimitInput && !inputFocused) {
+      el.ctxLimitInput.value = String(limit);
+    }
+    const rawVal = el.ctxLimitInput && inputFocused ? Number(el.ctxLimitInput.value) : limit;
+    updateCtxLimitWarn(Number.isFinite(rawVal) && rawVal > 0 ? rawVal : limit);
+  }
+
+  function setCtxMenuOpen(open, opts = {}) {
+    const next = Boolean(open);
+    state.ctxMenuOpen = next;
+    if (next && state.strategyMenuOpen) setStrategyMenuOpen(false);
+    if (next && state.guideOpen) setQuickGuideOpen(false);
+    if (el.ctxPicker && el.ctxPicker.classList) el.ctxPicker.classList.toggle('is-open', next);
+    if (el.ctxLimitMenu && el.ctxLimitMenu.classList) el.ctxLimitMenu.classList.toggle('hidden', !next);
+    if (el.btnCtxLimit && hasFn(el.btnCtxLimit, 'setAttribute')) {
+      el.btnCtxLimit.setAttribute('aria-expanded', next ? 'true' : 'false');
+    }
+    if (next) {
+      setCtxLimitError('');
+      const b = effectiveBinding();
+      const limit = getContextLimitForBinding(b);
+      if (el.ctxLimitInput) el.ctxLimitInput.value = String(limit);
+      renderCtxLimitMenu(b, limit);
+    } else if (opts.returnFocus) {
+      safeFocus(el.btnCtxLimit);
+    }
+  }
+
+  function applyContextLimitChoice(nextLimit, { fromCustom = false, clampedDir = '' } = {}) {
+    const b = effectiveBinding();
+    const val = setContextLimitForBinding(b, nextLimit);
+    state.includeContext = true;
+    setCtxLimitError('');
+    setCtxMenuOpen(false, { returnFocus: true });
+    renderBindingBar();
+    savePrefs();
+    const parts = [`本会话上文上限已设为 ${val} 条`];
+    if (clampedDir === 'max') parts.push(`已自动夹紧至上限 ${MAX_CONTEXT_LIMIT} 条`);
+    else if (clampedDir === 'min') parts.push('已自动夹紧至下限 1 条');
+    if (typeof b.contextCount === 'number' && b.contextCount > 0 && b.contextCount < val) {
+      parts.push(`当前共 ${b.contextCount} 条将全部带入`);
+    }
+    if (val > CONTEXT_LIMIT_WARN_THRESHOLD) {
+      parts.push('条数越多耗时与额度越高');
+    }
+    toast(parts.join(' · '));
+  }
+
   function renderBindingBar() {
     const b = effectiveBinding();
+    const limit = getContextLimitForBinding(b);
+    state.contextLimit = limit;
+
     if (el.bindingBar && el.bindingBar.dataset) el.bindingBar.dataset.kind = b.kind;
     if (el.ctxToggle) el.ctxToggle.checked = state.includeContext;
     if (el.ctxToggleWrap && el.ctxToggleWrap.classList) {
       el.ctxToggleWrap.classList.toggle('active', state.includeContext);
+      el.ctxToggleWrap.classList.toggle('is-high', state.includeContext && limit > CONTEXT_LIMIT_WARN_THRESHOLD);
     }
 
     if (b.kind !== 'none') {
-      el.bindText.textContent = `${b.kindLabel} · ${b.title}`;
-      el.bindText.title = `当前已自动绑定 ${b.kindLabel}「${b.title}」`;
+      const suffix = b.source === 'sdk' ? '（基础模式）' : '';
+      el.bindText.textContent = `${b.kindLabel} · ${b.title}${suffix}`;
+      el.bindText.title = b.source === 'sdk'
+        ? `当前已通过基础模式绑定工作会话「${b.title}」`
+        : `当前已自动绑定 ${b.kindLabel}「${b.title}」`;
     } else if (!state.helperOnline) {
-      el.bindText.textContent = '仅本地编辑 · 启动本机助手自动绑定';
+      el.bindText.textContent = '仅本地编辑 · 在工作会话旁打开可用基础模式';
       el.bindText.title = el.bindText.textContent;
     } else {
       el.bindText.textContent = '点击任意会话、Bot 私聊或频道自动绑定';
@@ -713,16 +1194,34 @@
     }
 
     if (el.ctxToggleLabel) {
-      if (b.contextCount === 0) el.ctxToggleLabel.textContent = '暂无上文';
-      else if (typeof b.contextCount === 'number' && b.contextCount > 0) el.ctxToggleLabel.textContent = `带${b.contextCount}条上文`;
-      else el.ctxToggleLabel.textContent = `带${state.contextLimit}条上文`;
+      if (!state.includeContext) {
+        el.ctxToggleLabel.textContent = '不带上文';
+      } else if (b.contextCount === 0) {
+        el.ctxToggleLabel.textContent = '暂无上文';
+      } else if (typeof b.contextCount === 'number' && b.contextCount > 0 && b.contextCount < limit) {
+        el.ctxToggleLabel.textContent = `全部 ${b.contextCount} 条`;
+      } else {
+        el.ctxToggleLabel.textContent = `最近 ${limit} 条`;
+      }
     }
 
+    if (el.btnCtxLimit) {
+      const warnSuffix = limit > CONTEXT_LIMIT_WARN_THRESHOLD ? '（条数越多耗时与额度越高）' : '';
+      const countNote = typeof b.contextCount === 'number'
+        ? (b.contextCount === 0
+            ? '当前会话暂无历史消息'
+            : `当前会话共 ${b.contextCount} 条，实际带入 ${Math.min(b.contextCount, limit)} 条`)
+        : `上限 ${limit} 条`;
+      el.btnCtxLimit.title = `调整本会话带入上文条数：${countNote}（仅记住当前会话，切到新会话默认回 10 条）${warnSuffix}`;
+    }
+
+    renderCtxLimitMenu(b, limit);
     renderAuditEntry(b);
     renderDraftDirtyTag();
     renderDraftConflictBar();
     updatePrimaryEmphasis();
     renderOfflineBar();
+    renderVersionBar();
     renderModelSummaryAndDrawer();
   }
 
@@ -846,6 +1345,8 @@
 
   function handleTargetSwitch(b, prevTargetKey) {
     setError('');
+    if (state.ctxMenuOpen) setCtxMenuOpen(false);
+    state.contextLimit = getContextLimitForBinding(b);
     state.undoConflict = null;
     state.conflictPreviewOpen = false;
     if (state.crossSessionTargetKey && b.targetKey === state.crossSessionTargetKey) {
@@ -867,13 +1368,26 @@
   }
 
   // Request-response RPC over plugin storage to local helper.
-  async function helperCall(op, args, timeoutMs) {
+  async function helperCall(op, args, timeoutMs, opts) {
     if (!hasSpace) throw new Error('未连接到 Mira 插件运行环境');
+    const shouldStop = opts && typeof opts.shouldStop === 'function' ? opts.shouldStop : null;
     const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
     await storageSet('q.' + id, { op, args: args || {}, at: Date.now() });
     const deadline = Date.now() + (timeoutMs || 15000);
     while (Date.now() < deadline) {
+      if (shouldStop && shouldStop()) {
+        await storageRemove('q.' + id).catch(() => {});
+        const err = new Error('已停止等待');
+        err.code = 'cancelled';
+        throw err;
+      }
       await new Promise((r) => setTimeout(r, 220));
+      if (shouldStop && shouldStop()) {
+        await storageRemove('q.' + id).catch(() => {});
+        const err = new Error('已停止等待');
+        err.code = 'cancelled';
+        throw err;
+      }
       const res = await storageGet('r.' + id);
       if (res && typeof res === 'object') {
         await storageRemove('r.' + id);
@@ -933,14 +1447,20 @@
 
   function renderHelperStatus() {
     if (state.helperOnline) {
+      const hv = state.helperInfo && state.helperInfo.v ? ` (v${state.helperInfo.v})` : '';
       el.helperPill.className = 'status-dot status-online';
       el.helperPill.textContent = '在线';
-      el.helperPill.title = '本机助手在线：实时抓取输入框、自动继承模型、支持回填与撤销';
+      el.helperPill.title = `本机助手在线${hv}：实时抓取输入框、自动继承模型、支持回填与撤销`;
       updateHostStatus('在线', false);
+    } else if (canSessionSend()) {
+      el.helperPill.className = 'status-dot status-basic';
+      el.helperPill.textContent = '基础模式';
+      el.helperPill.title = '基础功能开箱即用（当前工作会话 + 一键复制）；安装本机助手可解锁自动抓框与回填';
+      updateHostStatus('基础', false);
     } else {
       el.helperPill.className = 'status-dot status-offline';
       el.helperPill.textContent = '未连接';
-      el.helperPill.title = '本机助手未连接：抓稿与回填已暂停，可先编辑草稿';
+      el.helperPill.title = '本机助手未连接：在工作会话旁打开可用基础功能，或安装本机助手解锁自动抓框与回填';
       updateHostStatus('未连接', false);
     }
     renderBindingBar();
@@ -1159,7 +1679,9 @@
     const inh = cfg.inh;
 
     if (!state.helperOnline) {
-      el.modelSummaryText.textContent = '本机助手未连接（仅本地编辑）';
+      el.modelSummaryText.textContent = canSessionSend()
+        ? '基础模式：走当前工作会话（装助手可切模型）'
+        : '本机助手未连接（工作会话旁可用基础模式）';
     } else {
       const modePrefix = cfg.mode === 'follow' ? '跟随当前' : (cfg.mode === 'custom' ? '临时选择' : '固定模型');
       let modelNamePart = '正在加载…';
@@ -1366,6 +1888,12 @@
   }
 
   async function savePrefs() {
+    const contextLimitsByTarget = {};
+    for (const [k, v] of state.contextLimitByTarget.entries()) {
+      if (k && typeof v === 'number' && v >= 1 && v <= MAX_CONTEXT_LIMIT) {
+        contextLimitsByTarget[k] = Math.round(v);
+      }
+    }
     await storageSet('ui.prefs', {
       modelMode: state.modelMode,
       pinnedDefault: state.pinnedDefault,
@@ -1376,7 +1904,7 @@
       selectedEffort: state.selectedEffort,
       selectedStrategy: state.selectedStrategy,
       includeContext: state.includeContext,
-      contextLimit: state.contextLimit,
+      contextLimitsByTarget,
     });
   }
 
@@ -1410,8 +1938,12 @@
         state.selectedStrategy = p.selectedStrategy.trim();
       }
       if (typeof p.includeContext === 'boolean') state.includeContext = p.includeContext;
-      if (typeof p.contextLimit === 'number' && p.contextLimit >= 1 && p.contextLimit <= 10) {
-        state.contextLimit = p.contextLimit;
+      if (p.contextLimitsByTarget && typeof p.contextLimitsByTarget === 'object') {
+        for (const [k, v] of Object.entries(p.contextLimitsByTarget)) {
+          if (!k || typeof v !== 'number' || !Number.isFinite(v)) continue;
+          const clamped = Math.max(1, Math.min(MAX_CONTEXT_LIMIT, Math.round(v)));
+          state.contextLimitByTarget.set(k, clamped);
+        }
       }
     }
 
@@ -1446,7 +1978,6 @@
     if (!s) return '外置策略 · 热读取';
     if (s.description) return String(s.description).trim();
     if (s.id === DEFAULT_STRATEGY_ID || s.name === DEFAULT_STRATEGY_ID) return '适用：需求模糊，先对齐目标与验收';
-    if (s.id === 'Rick方案' || s.name === 'Rick方案') return '适用：工程排查，结论先行、核对口径';
     return '外置策略 · 热读取';
   }
 
@@ -1489,6 +2020,7 @@
 
   function setStrategyMenuOpen(open, opts) {
     state.strategyMenuOpen = Boolean(open);
+    if (state.strategyMenuOpen && state.guideOpen) setQuickGuideOpen(false);
     if (el.strategyPicker && el.strategyPicker.classList) {
       el.strategyPicker.classList.toggle('is-open', state.strategyMenuOpen);
     }
@@ -1578,7 +2110,8 @@
     }
     try {
       const r = await helperCall('openStrategyDir', {}, 8000);
-      toast('已在 Finder 打开策略目录（改完 .md 直接点按钮即生效）');
+      const fmName = IS_WINDOWS ? '文件资源管理器' : 'Finder';
+      toast(`已在 ${fmName} 打开策略目录（改完 .md 直接点按钮即生效）`);
       if (r && r.dir) state.strategyDir = r.dir;
     } catch (e) {
       setError(e.message || `打开策略目录失败：${state.strategyDir}`, 'info');
@@ -1820,6 +2353,7 @@
   function stopWaiting() {
     if (!state.pendingRequest) return;
     const req = state.pendingRequest;
+    const stopEpoch = state.runEpoch;
     req.cancelled = true;
     state.cancelledReqIds.add(req.reqId);
     if (state.cancelledReqIds.size > 200) {
@@ -1833,7 +2367,29 @@
     });
     state.pendingRequest = null;
     setBusy(false);
-    setError('已停止等待本次结果（后台如仍在运行，结果不会覆盖当前视图）', 'info');
+    // Really interrupt the host-side generation: the helper sends a `stop` frame for this exact run.
+    // Local waiting state is already cleared above regardless of what happens next.
+    if (state.helperOnline) {
+      helperCall('abortRun', { clientReqId: req.reqId }, 18000)
+        .then((r) => {
+          if (state.runEpoch !== stopEpoch || state.pendingRequest) return;
+          if (r && r.confirmed) {
+            setError('已中止本次生成（后台已确认停止），结果不会覆盖当前视图', 'info');
+          } else if (r && r.found && r.pendingAccept) {
+            setError('已登记中止：生成一旦开始会立即收到停止指令', 'info');
+          } else if (r && r.found) {
+            setError('已发送中止指令，正在等待后台确认停止…', 'info');
+          } else {
+            setError('已停止等待本次结果（未找到进行中的后台生成）', 'info');
+          }
+        })
+        .catch(() => {
+          if (state.runEpoch !== stopEpoch || state.pendingRequest) return;
+          setError('已停止等待；但中止指令未能送达本机助手，后台可能仍在运行', 'info');
+        });
+    } else {
+      setError('已停止等待本次结果（本机助手不在线，无法中止后台生成）', 'info');
+    }
   }
 
   async function runAction(action) {
@@ -1875,7 +2431,51 @@
     }
 
     if (!state.helperOnline) {
-      setError('本机助手未连接：请点击「重新连接」或运行 npm run helper:install 启动后再试。', 'info');
+      if (canSessionSend()) {
+        const promptId = action === 'polish' ? 'polish' : (action === 'audit' ? 'audit' : 'stuck');
+        const reqId = 'sdk-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+        const targetTitle = b.title || '当前工作会话';
+        const sdkLabels = {
+          stuck: `基础模式 · 已发给「${targetTitle}」做卡壳诊断，等待结果回传…`,
+          polish: `基础模式 · 已发给「${targetTitle}」改写草稿，等待结果回传…`,
+          audit: `基础模式 · 已发给「${targetTitle}」做只读规则体检，等待结果回传…`,
+        };
+        const pending = {
+          reqId,
+          action,
+          targetKey: b.targetKey,
+          targetId: b.targetId || '',
+          kind: b.kind || 'session',
+          title: targetTitle,
+          startedAt: Date.now(),
+          cancelled: false,
+        };
+        state.suppressedPolls = state.suppressedPolls.filter((s) => !(s.action === action && s.targetKey === b.targetKey));
+        state.runEpoch += 1;
+        state.pendingRequest = pending;
+        setBusy(true, sdkLabels[action] || sdkLabels.stuck);
+        try {
+          await space.session.send(promptId, draftText || undefined);
+        } catch (e) {
+          if (pending.cancelled) return;
+          if (state.pendingRequest && state.pendingRequest.reqId === reqId) {
+            state.pendingRequest = null;
+            setBusy(false);
+          }
+          const code = e && e.code ? String(e.code) : '';
+          const msgMap = {
+            not_granted: '尚未授权「向当前会话发送提示词」权限：请在 Mira 插件页批准权限后再试，或安装本机助手使用直跑模式。',
+            no_session: '当前未绑定工作会话：请在工作会话旁打开土豆参谋，或安装本机助手以支持私聊与群聊。',
+            not_open_to_you: '当前会话不支持直接发送提示词（例如观察者权限）：请安装本机助手或改用可写会话。',
+            needs_gesture: '请直接点击按钮发起分析。',
+          };
+          setError(msgMap[code] || (e && e.message) || '发送给当前工作会话失败，请稍后重试。', 'info');
+        }
+        return;
+      }
+      state.offlineHelpOpen = true;
+      renderOfflineBar();
+      setError('当前处于离线模式且未绑定工作会话：在工作会话旁打开即可开箱使用基础模式，或按上方引导安装本机助手。', 'info');
       return;
     }
 
@@ -1914,6 +2514,9 @@
       startedAt: Date.now(),
       cancelled: false,
     };
+    const activeContextLimit = getContextLimitForBinding(b);
+    state.contextLimit = activeContextLimit;
+    state.runEpoch += 1;
     state.pendingRequest = pending;
     setBusy(true, labels[action]);
 
@@ -1931,10 +2534,10 @@
         quotaSource: cfg.quota || 'local',
         sessionHint: state.sessionInfo || null,
         includeContext: state.includeContext,
-        contextLimit: state.contextLimit,
+        contextLimit: activeContextLimit,
         autoInherit: useInherit,
         strategy: activeStrat ? activeStrat.id : DEFAULT_STRATEGY_ID,
-      }, 180000);
+      }, 180000, { shouldStop: () => pending.cancelled });
 
       if (pending.cancelled) return;
 
@@ -1971,19 +2574,21 @@
   async function handleInsert(res, text) {
     if (state.writingComposer) return;
     setError('');
+    const cleanText = cleanMarkdownToPlainText(text || '');
+    if (!cleanText.trim()) return;
     const b = effectiveBinding();
     if (!isResultMatchedToBinding(res, b)) {
       setError('当前结果与所在会话不一致，已拦截追加以防错贴。请切回原会话后再操作。', 'info');
       return;
     }
     if (!state.helperOnline) {
-      await copyText(text);
+      await copyText(cleanText);
       return;
     }
     state.writingComposer = true;
     try {
       const r = await helperCall('insertDraft', {
-        text,
+        text: cleanText,
         preferKind: b.kind || 'auto',
         expectedTargetId: b.targetId || '',
         expectedKind: b.kind || 'none',
@@ -1991,7 +2596,7 @@
       }, 10000);
       toast(`已追加到${r.where || '输入框'}（未发送）`);
     } catch (e) {
-      const copied = await copyText(text);
+      const copied = await copyText(cleanText);
       setError(
         copied.ok
           ? `未能直接追加到输入框（${e.message}），已复制到剪贴板，手动粘贴即可。`
@@ -2013,7 +2618,7 @@
   async function handleReplace(res, newText) {
     if (state.writingComposer) return;
     setError('');
-    const nextText = String(newText || '');
+    const nextText = cleanMarkdownToPlainText(newText || '');
     if (!nextText.trim()) {
       setError('模型未返回有效改写正文，已拦截回填以防清空原草稿。', 'info');
       return;
@@ -2171,7 +2776,13 @@
     const entry = getDraftEntry(b.targetKey);
     let liveText = null;
     try {
-      const live = await helperCall('readDraft', { probe: true, preferKind: b.kind || 'auto' }, 8000);
+      const live = await helperCall('readDraft', {
+        probe: true,
+        preferKind: b.kind || 'auto',
+        expectedTargetId: b.targetId || '',
+        expectedKind: b.kind || 'none',
+        expectedTitle: b.title || '',
+      }, 8000);
       if (live && live.found) {
         if (live.targetId && b.targetId && live.targetId !== b.targetId) {
           setError(`当前活跃窗口已切换为「${live.bindingTitle || live.targetId}」，与目标「${b.title || b.targetId}」不一致，已拦截撤销以防错贴。`, 'info');
@@ -2243,6 +2854,20 @@
     return `<div class="mismatch-banner">此结果属于「${esc(targetName)}」，与当前「${esc(b.title || b.targetId || '窗口')}」不一致，已锁定写入按钮以防错贴。</div>`;
   }
 
+  function stripLeadingSuggestionPrefix(raw) {
+    let s = String(raw || '').trim();
+    for (let i = 0; i < 3; i++) {
+      const next = s
+        .replace(/^(?:方案|备选|选项)\s*(?:[A-Za-z]|[0-9]+|[一二三四五])\s*(?:(?:[.:](?!\d)|[：、·\-—)\]])\s*|\s+)/i, '')
+        .replace(/^(?:Option|Choice)\s*(?:[A-Za-z]|[0-9]+)\s*(?:(?:[.:](?!\d)|[：、·\-—)\]])\s*|\s+)/i, '')
+        .replace(/^[(\[（【]?\s*(?:\d+|[一二三四五])\s*(?:[.:](?!\d)|[、：)\]）】])\s*/, '')
+        .trim();
+      if (next === s) break;
+      s = next;
+    }
+    return s;
+  }
+
   function renderResult(res) {
     if (!res || typeof res !== 'object') return;
     const online = state.helperOnline;
@@ -2250,7 +2875,7 @@
     const matched = isResultMatchedToBinding(res, bCur);
     const resKey = res.id || `${res.action}-cur`;
     const offlineNotice = !online
-      ? '<div class="fallback-note">本机助手未连接：暂无法回填，可点复制按钮手动粘贴。</div>'
+      ? '<div class="fallback-note">当前为基础模式（未连接本机助手）：请点「一键复制」手动粘贴到输入框；安装本机助手可解锁一键回填与撤销。</div>'
       : '';
 
     if (res.action === 'stuck') {
@@ -2258,9 +2883,23 @@
         ? `<div class="terms-list">${res.terms.map((t) => `<div class="term-item"><b>${esc(t.term)}</b>：${esc(t.plain)}</div>`).join('')}</div>`
         : '';
 
-      const sugsHtml = (res.suggestions || []).map((s, idx) => `
+      const cleanedSuggestions = (res.suggestions || []).map((s) => ({
+        ...s,
+        text: cleanMarkdownToPlainText((s && s.text) || ''),
+      }));
+      const multiSug = cleanedSuggestions.length > 1;
+      const sugSectionHintHtml = multiSug
+        ? '<div class="sug-section-hint">备选问法（任选一条点进草稿即可，不用全发）</div>'
+        : '';
+      const sugsHtml = cleanedSuggestions.map((s, idx) => {
+        const letter = String.fromCharCode(65 + idx);
+        const label = stripLeadingSuggestionPrefix(s && s.label) || (multiSug ? '直接可发的问话' : '建议问法');
+        const headHtml = multiSug
+          ? `<span class="sug-option-pill">方案 ${letter}</span><span class="sug-head-title">${esc(label)}</span>`
+          : `<span class="sug-head-title">${esc(label)}</span>`;
+        return `
         <div class="suggestion-card">
-          <div class="sug-head">${idx + 1}. ${esc(s.label || '直接可发的问话')}</div>
+          <div class="sug-head">${headHtml}</div>
           <pre class="sug-text">${esc(s.text)}</pre>
           ${s.why ? `<div class="sug-why">理由：${esc(s.why)}</div>` : ''}
           <div class="btn-row">
@@ -2270,7 +2909,8 @@
               : `<button class="btn btn-primary" data-copy-sug="${idx}" type="button">一键复制</button>`}
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
 
       const stratTitle = (res.execution && res.execution.strategyName) || '土豆姐';
       el.resultArea.innerHTML = `
@@ -2283,6 +2923,7 @@
             ${res.missing ? `<div class="diag-missing">最缺对齐：${esc(res.missing)}</div>` : ''}
           </div>
           ${termsHtml}
+          ${sugSectionHintHtml}
           ${sugsHtml}
           ${offlineNotice}
         </div>
@@ -2290,13 +2931,13 @@
 
       el.resultArea.querySelectorAll('[data-insert]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const item = btn && btn.dataset ? res.suggestions[Number(btn.dataset.insert)] : null;
+          const item = btn && btn.dataset ? cleanedSuggestions[Number(btn.dataset.insert)] : null;
           if (item) handleInsert(res, item.text);
         });
       });
       el.resultArea.querySelectorAll('[data-copy-sug]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const item = btn && btn.dataset ? res.suggestions[Number(btn.dataset.copySug)] : null;
+          const item = btn && btn.dataset ? cleanedSuggestions[Number(btn.dataset.copySug)] : null;
           if (item) copyText(item.text);
         });
       });
@@ -2306,7 +2947,7 @@
     if (res.action === 'polish') {
       const stratTitle = (res.execution && res.execution.strategyName) || '土豆姐';
       const originalText = typeof res.original === 'string' ? res.original : String(el.draftBox.value || '');
-      const rewrittenText = String(res.rewritten || '');
+      const rewrittenText = cleanMarkdownToPlainText(res.rewritten || '');
       const isEmptyRewrite = !rewrittenText.trim();
       const isAlreadyApplied = Boolean(res._applied);
       const currentCompare = getCurrentDraftTextForCompare(bCur);
@@ -2540,9 +3181,49 @@
 
   // Event wiring
   el.btnRefresh.addEventListener('click', () => refreshAll());
+  if (el.btnQuickGuide) {
+    el.btnQuickGuide.addEventListener('click', (e) => {
+      if (e && hasFn(e, 'stopPropagation')) e.stopPropagation();
+      if (state.guideOpen && state.guidePinned) {
+        setQuickGuideOpen(false, { returnFocus: true });
+      } else {
+        setQuickGuideOpen(true, { pinned: true });
+      }
+    });
+    el.btnQuickGuide.addEventListener('mouseenter', () => scheduleQuickGuideShow());
+    el.btnQuickGuide.addEventListener('mouseleave', () => scheduleQuickGuideHide());
+  }
+  for (const hoverAnchor of [el.mascotWrap, el.brandName]) {
+    if (!hoverAnchor) continue;
+    hoverAnchor.addEventListener('mouseenter', () => scheduleQuickGuideShow());
+    hoverAnchor.addEventListener('mouseleave', () => scheduleQuickGuideHide());
+  }
+  if (el.quickGuideCard) {
+    el.quickGuideCard.addEventListener('mouseenter', () => {
+      if (state.guideHideTimer !== null) {
+        clearTimeout(state.guideHideTimer);
+        state.guideHideTimer = null;
+      }
+    });
+    el.quickGuideCard.addEventListener('mouseleave', () => scheduleQuickGuideHide());
+  }
+  if (el.btnGuideLang) {
+    el.btnGuideLang.addEventListener('click', (e) => {
+      if (e && hasFn(e, 'stopPropagation')) e.stopPropagation();
+      state.guideLang = state.guideLang === 'en' ? 'zh' : 'en';
+      renderQuickGuideLang();
+    });
+  }
+  if (el.btnCloseQuickGuide) {
+    el.btnCloseQuickGuide.addEventListener('click', (e) => {
+      if (e && hasFn(e, 'stopPropagation')) e.stopPropagation();
+      setQuickGuideOpen(false, { returnFocus: true });
+    });
+  }
   if (el.btnStrategyTrigger) {
     el.btnStrategyTrigger.addEventListener('click', (e) => {
       if (e && hasFn(e, 'stopPropagation')) e.stopPropagation();
+      if (state.ctxMenuOpen) setCtxMenuOpen(false);
       const willOpen = !state.strategyMenuOpen;
       setStrategyMenuOpen(willOpen, { focusActive: willOpen });
       if (willOpen && state.helperOnline) {
@@ -2552,18 +3233,77 @@
       }
     });
   }
+  if (el.btnCtxLimit) {
+    el.btnCtxLimit.addEventListener('click', (e) => {
+      if (e && hasFn(e, 'stopPropagation')) e.stopPropagation();
+      setCtxMenuOpen(!state.ctxMenuOpen);
+    });
+  }
+  if (el.ctxLimitPresets && hasFn(el.ctxLimitPresets, 'querySelectorAll')) {
+    el.ctxLimitPresets.querySelectorAll('[data-ctx-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = Number(btn && btn.dataset && btn.dataset.ctxPreset);
+        if (!Number.isFinite(val)) return;
+        applyContextLimitChoice(val, { fromCustom: false });
+      });
+    });
+  }
+  const submitCustomCtxLimit = () => {
+    const parsed = parseContextLimitInput(el.ctxLimitInput ? el.ctxLimitInput.value : '');
+    if (!parsed.ok) {
+      setCtxLimitError(parsed.error);
+      return;
+    }
+    if (el.ctxLimitInput) el.ctxLimitInput.value = String(parsed.value);
+    applyContextLimitChoice(parsed.value, { fromCustom: true, clampedDir: parsed.clampDir });
+  };
+  if (el.btnCtxLimitApply) {
+    el.btnCtxLimitApply.addEventListener('click', () => submitCustomCtxLimit());
+  }
+  if (el.ctxLimitInput) {
+    el.ctxLimitInput.addEventListener('input', () => {
+      setCtxLimitError('');
+      const s = String(el.ctxLimitInput.value || '').trim();
+      const num = Number(s);
+      updateCtxLimitWarn(s !== '' && Number.isFinite(num) ? num : state.contextLimit);
+    });
+    el.ctxLimitInput.addEventListener('keydown', (e) => {
+      if (e && e.key === 'Enter') {
+        if (hasFn(e, 'preventDefault')) e.preventDefault();
+        submitCustomCtxLimit();
+      }
+    });
+  }
   if (el.btnOpenStrategyDirMenu) {
     el.btnOpenStrategyDirMenu.addEventListener('click', () => openStrategyDirectory());
   }
   document.addEventListener('click', (e) => {
-    if (!state.strategyMenuOpen) return;
-    if (el.strategyPicker && hasFn(el.strategyPicker, 'contains') && e && e.target && el.strategyPicker.contains(e.target)) {
-      return;
+    if (state.guideOpen) {
+      const inTop = el.topCard && hasFn(el.topCard, 'contains') && e && e.target && el.topCard.contains(e.target);
+      if (!inTop) setQuickGuideOpen(false);
     }
-    setStrategyMenuOpen(false);
+    if (state.strategyMenuOpen) {
+      const inStrat = el.strategyPicker && hasFn(el.strategyPicker, 'contains') && e && e.target && el.strategyPicker.contains(e.target);
+      if (!inStrat) setStrategyMenuOpen(false);
+    }
+    if (state.ctxMenuOpen) {
+      const inCtx = el.ctxPicker && hasFn(el.ctxPicker, 'contains') && e && e.target && el.ctxPicker.contains(e.target);
+      if (!inCtx) setCtxMenuOpen(false);
+    }
   });
   document.addEventListener('keydown', (e) => {
-    if (!state.strategyMenuOpen || !e) return;
+    if (!e) return;
+    if (state.guideOpen && e.key === 'Escape') {
+      if (hasFn(e, 'preventDefault')) e.preventDefault();
+      setQuickGuideOpen(false, { returnFocus: true });
+      return;
+    }
+    if (state.ctxMenuOpen && e.key === 'Escape') {
+      if (hasFn(e, 'preventDefault')) e.preventDefault();
+      setCtxMenuOpen(false, { returnFocus: true });
+      return;
+    }
+    if (!state.strategyMenuOpen) return;
     if (e.key === 'Escape') {
       if (hasFn(e, 'preventDefault')) e.preventDefault();
       setStrategyMenuOpen(false, { returnFocus: true });
@@ -2673,6 +3413,30 @@
     el.btnDismissCross.addEventListener('click', () => showCrossSessionNotice(''));
   }
   if (el.btnReconnect) el.btnReconnect.addEventListener('click', () => refreshAll());
+  if (el.btnCopyInstallCmd) {
+    el.btnCopyInstallCmd.addEventListener('click', () => copyText(getStoreInstallCmd()));
+  }
+  if (el.btnCopyUpgradeCmd) {
+    el.btnCopyUpgradeCmd.addEventListener('click', () => copyText(getStoreInstallCmd()));
+  }
+  if (el.btnOsMac) {
+    el.btnOsMac.addEventListener('click', () => {
+      state.installOs = 'mac';
+      renderOfflineBar();
+    });
+  }
+  if (el.btnOsWin) {
+    el.btnOsWin.addEventListener('click', () => {
+      state.installOs = 'win';
+      renderOfflineBar();
+    });
+  }
+  if (el.btnDismissVersion) {
+    el.btnDismissVersion.addEventListener('click', () => {
+      state.versionDismissed = (state.helperInfo && state.helperInfo.v) || '';
+      renderVersionBar();
+    });
+  }
   if (el.btnToggleHelp) {
     el.btnToggleHelp.addEventListener('click', () => {
       state.offlineHelpOpen = !state.offlineHelpOpen;
@@ -2742,8 +3506,6 @@
   async function init() {
     syncThemeContrast();
     await loadPrefs();
-    const avatars = window.__POTETO_AVATARS || {};
-    if (avatars.general) el.mascotImg.src = avatars.general;
     if (refreshSdkBound()) {
       try { state.sessionInfo = await space.session.info(); } catch (_) { state.sessionInfo = null; }
     }
