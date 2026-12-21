@@ -121,8 +121,16 @@
     return /win/i.test(String(navigator.platform || '')) || /Windows/i.test(String(navigator.userAgent || ''));
   }
 
+  function detectWebSurface() {
+    if (typeof navigator === 'undefined' || !navigator) return false;
+    const ua = String(navigator.userAgent || '');
+    if (/\bElectron\//i.test(ua) || /@mirasim\/desktop/i.test(ua)) return false;
+    return /\b(?:Chrome|CriOS|Safari|Firefox|FxiOS|Edg|EdgA|OPR)\//i.test(ua);
+  }
+
   const PANEL_VERSION = '0.7.0';
   const IS_WINDOWS = detectWindowsPlatform();
+  const IS_WEB_SURFACE = detectWebSurface();
   const STORE_INSTALL_CMD_MAC = 'H=$(find ~/.mirasim/plugins/cache -path \'*poteto-advisor*/helper/install.mjs\' 2>/dev/null | sort -V | tail -n 1) && [ -n "$H" ] && ELECTRON_RUN_AS_NODE=1 /Applications/Mira.app/Contents/MacOS/Mira "$H"';
   const STORE_INSTALL_CMD_WIN = [
     '$h=(Get-ChildItem "$env:USERPROFILE\\.mirasim\\plugins\\cache" -Recurse -Filter install.mjs -ErrorAction SilentlyContinue',
@@ -465,6 +473,7 @@
   }
 
   function updateHostStatus(shortText, force) {
+    if (IS_WEB_SURFACE) return;
     if (!hasSpace || !space.ui || !hasFn(space.ui, 'status')) return;
     const text = String(shortText || '土豆参谋');
     const now = Date.now();
@@ -892,6 +901,11 @@
   }
 
   function updateHeartbeatStatus(hb) {
+    if (IS_WEB_SURFACE) {
+      state.helperOnline = false;
+      state.helperInfo = null;
+      return false;
+    }
     const now = Date.now();
     if (hb && typeof hb === 'object') {
       const seq = typeof hb.seq === 'number' ? hb.seq : -1;
@@ -993,6 +1007,18 @@
     if (!el.offlineBar || !el.offlineBar.classList) return;
     const show = Boolean(state.initialized && !state.helperOnline);
     el.offlineBar.classList.toggle('hidden', !show);
+    if (IS_WEB_SURFACE) {
+      if (show && el.offlineMsg) {
+        el.offlineMsg.textContent = canSessionSend()
+          ? '网页端基础模式：已隔离桌面端本机助手（仅绑定桌面端主窗口），防止错绑会话或误回填；当前可走工作会话 + 一键复制，如需自动抓框与回填请使用 Mira 桌面端。'
+          : '网页端已隔离桌面端本机助手（仅绑定桌面端主窗口），防止错绑会话或误回填；在工作会话旁打开可用基础模式，如需自动抓框与一键回填请使用 Mira 桌面端。';
+      }
+      for (const node of [el.btnReconnect, el.btnCopyInstallCmd, el.btnToggleHelp, el.offlineHelp]) {
+        if (node && node.classList) node.classList.add('hidden');
+      }
+      if (el.btnToggleHelp) setAttr(el.btnToggleHelp, 'aria-expanded', 'false');
+      return;
+    }
     if (show && el.offlineMsg) {
       el.offlineMsg.textContent = canSessionSend()
         ? '基础功能开箱即用（走当前工作会话 + 一键复制）；如需自动抓框、一键回填与抽屉切模型，请安装本机助手（支持 macOS / Windows 开机自启）。'
@@ -1185,6 +1211,9 @@
       el.bindText.title = b.source === 'sdk'
         ? `当前已通过基础模式绑定工作会话「${b.title}」`
         : `当前已自动绑定 ${b.kindLabel}「${b.title}」`;
+    } else if (IS_WEB_SURFACE) {
+      el.bindText.textContent = '网页端模式 · 不跟随桌面端焦点';
+      el.bindText.title = '本机助手仅绑定 Mira 桌面端窗口，网页端已隔离以防错绑会话；在工作会话旁打开可用基础模式';
     } else if (!state.helperOnline) {
       el.bindText.textContent = '仅本地编辑 · 在工作会话旁打开可用基础模式';
       el.bindText.title = el.bindText.textContent;
@@ -1446,7 +1475,17 @@
   }
 
   function renderHelperStatus() {
-    if (state.helperOnline) {
+    if (IS_WEB_SURFACE) {
+      if (canSessionSend()) {
+        el.helperPill.className = 'status-dot status-basic';
+        el.helperPill.textContent = '网页基础';
+        el.helperPill.title = '网页端基础模式（当前工作会话 + 一键复制）；已隔离桌面端本机助手，防止跨端错绑会话';
+      } else {
+        el.helperPill.className = 'status-dot status-offline';
+        el.helperPill.textContent = '网页端';
+        el.helperPill.title = '网页端模式：已隔离桌面端本机助手，防止错绑桌面端会话或误回填；在工作会话旁打开可用基础模式';
+      }
+    } else if (state.helperOnline) {
       const hv = state.helperInfo && state.helperInfo.v ? ` (v${state.helperInfo.v})` : '';
       el.helperPill.className = 'status-dot status-online';
       el.helperPill.textContent = '在线';
@@ -2175,7 +2214,9 @@
       const wasOnline = state.helperOnline;
       updateHeartbeatStatus(data['helper.hb']);
 
-      if (data['helper.context'] && typeof data['helper.context'] === 'object') {
+      if (IS_WEB_SURFACE) {
+        state.activeContext = null;
+      } else if (data['helper.context'] && typeof data['helper.context'] === 'object') {
         state.activeContext = data['helper.context'];
       }
 
@@ -2251,10 +2292,12 @@
               state.pendingRequest = null;
               setBusy(false);
             }
-            const ex = latest.execution || {};
-            const resTitle = ex.bindingTitle || ex.bindingTargetId || '原会话';
-            const actLabel = ACTION_LABELS[latest.action] || '分析';
-            showCrossSessionNotice(`「${resTitle}」的${actLabel}已完成 · 切回原会话查看`, resTargetKey);
+            if (!IS_WEB_SURFACE) {
+              const ex = latest.execution || {};
+              const resTitle = ex.bindingTitle || ex.bindingTargetId || '原会话';
+              const actLabel = ACTION_LABELS[latest.action] || '分析';
+              showCrossSessionNotice(`「${resTitle}」的${actLabel}已完成 · 切回原会话查看`, resTargetKey);
+            }
           }
         }
       }
@@ -2294,6 +2337,8 @@
       } catch (e) {
         setError(e.message || '刷新失败，请稍后重试', 'info');
       }
+    } else if (IS_WEB_SURFACE) {
+      toast('网页端已隔离桌面端助手焦点，仅同步本页状态');
     } else {
       toast('本机助手未连接，已保留本地草稿');
     }
@@ -2471,6 +2516,10 @@
           };
           setError(msgMap[code] || (e && e.message) || '发送给当前工作会话失败，请稍后重试。', 'info');
         }
+        return;
+      }
+      if (IS_WEB_SURFACE) {
+        setError('网页端已隔离桌面端本机助手以防读写其他会话，且当前未绑定工作会话：请在工作会话旁打开使用基础模式，或改用 Mira 桌面端。', 'info');
         return;
       }
       state.offlineHelpOpen = true;

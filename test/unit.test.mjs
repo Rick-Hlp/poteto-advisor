@@ -3907,4 +3907,121 @@ await testAsync('v0.7.0: suggestion prefix cleaning keeps decimals and clock tim
   assert.equal(fnSrc('pro.mira/ui/panel.js'), base, 'panel.js copy matches src/prompts.mjs');
 });
 
+await testAsync('v0.7.0: Web Chrome UA isolates Desktop helper heartbeat, context, draft sync, composer RPCs, and host status', async () => {
+  const h = await createPanelHarness({
+    hb: { seq: 42, at: Date.now(), v: '0.7.0' },
+    context: {
+      kind: 'dm',
+      title: '会议梳理与PPT助手',
+      targetId: 'dm-ppt',
+      draftText: 'desktop draft',
+      contextCount: 5,
+    },
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  });
+  try {
+    assert.equal(h.getEl('helperPill').textContent, '网页端');
+    assert.equal(h.getEl('helperPill').className, 'status-dot status-offline');
+    assert.match(h.getEl('bindText').textContent, /网页端模式/);
+    assert.doesNotMatch(h.getEl('bindText').textContent, /会议梳理与PPT助手/);
+    assert.equal(h.getEl('draftBox').value, '');
+    assert.equal(h.statuses.length, 0, 'Web tab must not overwrite shared host status badge');
+    assert.equal(h.getEl('offlineBar').classList.contains('hidden'), false);
+    assert.equal(h.getEl('btnReconnect').classList.contains('hidden'), true);
+    assert.equal(h.getEl('btnCopyInstallCmd').classList.contains('hidden'), true);
+    assert.equal(h.getEl('btnToggleHelp').classList.contains('hidden'), true);
+    assert.equal(h.getEl('offlineHelp').classList.contains('hidden'), true);
+
+    // Desktop latest.result must not trigger a misleading cross-session notice on Web
+    h.store.set('latest.result', {
+      id: 'res-desktop-dm',
+      action: 'stuck',
+      diagnosis: '桌面端结果',
+      suggestions: [],
+      execution: { bindingKind: 'dm', bindingTargetId: 'dm-ppt', bindingTitle: '会议梳理与PPT助手' },
+    });
+    await h.poll();
+    assert.equal(h.getEl('crossSessionBar').classList.contains('hidden'), true);
+
+    // Clicking readDraft, refresh, and stuck must never call Desktop helper composer RPCs
+    h.getEl('btnReadDraft').dispatch('click');
+    h.getEl('btnRefresh').dispatch('click');
+    h.getEl('btnStuck').dispatch('click');
+    await h.flush(30);
+    assert.equal(
+      h.calls.some((c) => ['readDraft', 'replaceDraft', 'insertDraft', 'runAdvisor'].includes(c.op)),
+      false,
+      'Web surface must not invoke Desktop helper RPCs',
+    );
+    assert.ok(h.toasts.includes('网页端已隔离桌面端助手焦点，仅同步本页状态'));
+    assert.equal(h.getEl('offlineHelp').classList.contains('hidden'), true);
+    assert.match(h.getEl('errorBar').textContent, /网页端已隔离桌面端本机助手/);
+    assert.equal(h.statuses.length, 0);
+  } finally {
+    h.dispose();
+  }
+});
+
+await testAsync('v0.7.0: Web Safari UA beside bound Work Session uses sdk basic mode instead of Desktop helper context', async () => {
+  const sent = [];
+  const h = await createPanelHarness({
+    hb: { seq: 7, at: Date.now(), v: '0.7.0' },
+    context: {
+      kind: 'dm',
+      title: '会议梳理与PPT助手',
+      targetId: 'dm-ppt',
+      draftText: 'desktop draft',
+      contextCount: 4,
+    },
+    sessionSdk: {
+      bound: () => true,
+      info: async () => ({ sessionKey: 'codex:web-s1', title: '网页工作会话', agent: 'codex' }),
+      send: async (promptId, draft) => {
+        sent.push({ promptId, draft });
+      },
+    },
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15',
+  });
+  try {
+    assert.equal(h.getEl('helperPill').textContent, '网页基础');
+    assert.equal(h.getEl('helperPill').className, 'status-dot status-basic');
+    assert.match(h.getEl('bindText').textContent, /网页工作会话/);
+    assert.doesNotMatch(h.getEl('bindText').textContent, /会议梳理与PPT助手/);
+    assert.equal(h.getEl('draftBox').value, '');
+    assert.equal(h.statuses.length, 0);
+
+    h.getEl('draftBox').value = '请帮我润色这句话';
+    h.getEl('draftBox').dispatch('input');
+    h.getEl('btnPolish').dispatch('click');
+    await h.flush(30);
+    assert.deepEqual(sent, [{ promptId: 'polish', draft: '请帮我润色这句话' }]);
+    assert.equal(h.calls.length, 0);
+  } finally {
+    h.dispose();
+  }
+});
+
+await testAsync('v0.7.0: Mira Desktop Electron UA stays online and binds normally to helper context', async () => {
+  const h = await createPanelHarness({
+    hb: { seq: 9, at: Date.now(), v: '0.7.0' },
+    context: {
+      kind: 'dm',
+      title: '会议梳理与PPT助手',
+      targetId: 'dm-ppt',
+      draftText: 'desktop draft',
+      contextCount: 5,
+    },
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) @mirasim/desktop/0.0.912 Chrome/134.0.0.0 Electron/45.4.1 Safari/537.36',
+  });
+  try {
+    assert.equal(h.getEl('helperPill').textContent, '在线');
+    assert.equal(h.getEl('helperPill').className, 'status-dot status-online');
+    assert.match(h.getEl('bindText').textContent, /会议梳理与PPT助手/);
+    assert.equal(h.getEl('draftBox').value, 'desktop draft');
+    assert.ok(h.statuses.length > 0);
+  } finally {
+    h.dispose();
+  }
+});
+
 console.log(`ALL ${passed} UNIT TESTS PASSED`);
