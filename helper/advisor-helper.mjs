@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Poteto Advisor local helper (本机助手 v0.7.0).
+// Poteto Advisor local helper (本机助手 v0.7.1).
 // Bridges the sandboxed Mira right-rail panel to:
 //   1. Real-time active room/session binding, live composer draft mirroring, and model inheritance
 //   2. Composer insert / full replace (multiline-safe, NEVER sends) / exact undo
@@ -15,7 +15,7 @@ import { createComposer } from './composer.mjs';
 import { createModelRunner } from './model-runner.mjs';
 import { listStrategies, openStrategyDir, strategyListSignature } from './strategy-loader.mjs';
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.7.1';
 export const HOST_STATUS_LINE = '提问参谋与草稿改写（只回填不发送）：诊断卡点、改写提问、只读体检规则';
 export { dataDir };
 const APP_ID = 'advisor';

@@ -1,4 +1,4 @@
-// Poteto Advisor Mira right-rail panel (v0.7.0).
+// Poteto Advisor Mira right-rail panel (v0.7.1).
 // Universal Mira plugin panel with zero-config session basic mode (space.session.send),
 // local helper enhanced mode (macOS + Windows login auto-start), helper version alignment,
 // hoverable quick-guide popover, strict cross-session isolation, manual draft conflict
@@ -128,7 +128,7 @@
     return /\b(?:Chrome|CriOS|Safari|Firefox|FxiOS|Edg|EdgA|OPR)\//i.test(ua);
   }
 
-  const PANEL_VERSION = '0.7.0';
+  const PANEL_VERSION = '0.7.1';
   const IS_WINDOWS = detectWindowsPlatform();
   const IS_WEB_SURFACE = detectWebSurface();
   const STORE_INSTALL_CMD_MAC = 'H=$(find ~/.mirasim/plugins/cache -path \'*poteto-advisor*/helper/install.mjs\' 2>/dev/null | sort -V | tail -n 1) && [ -n "$H" ] && ELECTRON_RUN_AS_NODE=1 /Applications/Mira.app/Contents/MacOS/Mira "$H"';

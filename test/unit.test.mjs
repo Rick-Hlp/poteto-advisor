@@ -519,12 +519,12 @@ test('pickDefaultDirectModel prioritizes balanced flagship models', () => {
   assert.equal(pickDefaultDirectModel(withoutNeon).key, 'codex::gpt-5.4');
 });
 
-test('plugin.json declares v0.7.0 session-scoped app with zero-config basic mode prompts and marketplace metadata', () => {
+test('plugin.json declares v0.7.1 session-scoped app with zero-config basic mode prompts and marketplace metadata', () => {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'plugin.json'), 'utf8'));
   const mira = manifest.extensions['pro.mira'];
   const app = mira.contributes.apps[0];
-  assert.equal(manifest.version, '0.7.0');
+  assert.equal(manifest.version, '0.7.1');
   assert.ok(mira.descriptionZh.length <= 240, 'descriptionZh stays within Mira 240-char cap');
   assert.equal(mira.cover, 'pro.mira/assets/cover.png');
   assert.equal(mira.screenshots.length, 3);
@@ -690,7 +690,7 @@ function parseHtmlNodes(html) {
 async function createPanelHarness({
   prefs = {},
   drafts = null,
-  hb = { seq: 1, at: Date.now(), v: '0.7.0' },
+  hb = { seq: 1, at: Date.now(), v: '0.7.1' },
   context = { kind: 'dm', title: 'Mira Bot', targetId: 'dm-1', draftText: '', contextCount: 3 },
   catalog = { capturedAt: 1, models: [] },
   onHelperCall = null,
@@ -2006,7 +2006,7 @@ await testAsync('P0-2: manual draft edit shows 已手改 + draftConflictBar on p
     hOffline.getEl('draftBox').dispatch('input');
     assert.equal(hOffline.getEl('draftDirtyTag').classList.contains('hidden'), false);
 
-    hOffline.store.set('helper.hb', { seq: 2, at: Date.now(), v: '0.7.0' });
+    hOffline.store.set('helper.hb', { seq: 2, at: Date.now(), v: '0.7.1' });
     hOffline.store.set('helper.context', { kind: 'dm', targetId: 'dm-1', title: 'Mira Bot', draftText: '', contextCount: 3 });
     await hOffline.poll();
     assert.equal(hOffline.getEl('draftBox').value, '离线写下的灵感');
@@ -2651,7 +2651,7 @@ await testAsync('v0.6.0: outdated helper version triggers versionBar alert and a
     assert.equal(hOld.getEl('helperPill').textContent, '在线');
     assert.equal(hOld.getEl('versionBar').classList.contains('hidden'), false);
     assert.match(hOld.getEl('versionMsg').textContent, /v0\.5\.0/);
-    assert.match(hOld.getEl('versionMsg').textContent, /v0\.7\.0/);
+    assert.match(hOld.getEl('versionMsg').textContent, /v0\.7\.1/);
 
     hOld.getEl('btnDismissVersion').dispatch('click');
     assert.equal(hOld.getEl('versionBar').classList.contains('hidden'), true);
@@ -2660,7 +2660,7 @@ await testAsync('v0.6.0: outdated helper version triggers versionBar alert and a
   }
 
   const hCur = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.0' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.1' },
   });
   try {
     assert.equal(hCur.getEl('helperPill').textContent, '在线');
@@ -3733,7 +3733,7 @@ await testAsync('v0.7.0: panel switches install command, manual copy hint, and f
 
     // Manual copy fallback shows Ctrl+C on Windows
     const hNoClip = await createPanelHarness({
-      hb: { seq: 1, at: Date.now(), v: '0.7.0' },
+      hb: { seq: 1, at: Date.now(), v: '0.7.1' },
       platform: 'Win32',
       userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
       clipboard: { async writeText() { throw new Error('blocked'); } },
@@ -3758,7 +3758,7 @@ await testAsync('v0.7.0: panel switches install command, manual copy hint, and f
 
 await testAsync('v0.7.0: top-bar hover quick-guide opens on hover/pin, closes on leave/Escape, and status tooltip avoids duplicate prefix', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.0' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.1' },
   });
   try {
     // Check right-rail status tooltip never duplicates "土豆参谋" and stays <= 80 chars
@@ -3824,7 +3824,7 @@ await testAsync('v0.7.0: top-bar hover quick-guide opens on hover/pin, closes on
 
 await testAsync('v0.7.0: stuck suggestions use 方案 A/B + pick-one hint when multiple and stay clean when single', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.0' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.1' },
   });
   try {
     // Multiple suggestions: show pick-one hint + 方案 A / 方案 B pills, and strip leading 1. / 方案 B： prefixes
@@ -3909,7 +3909,7 @@ await testAsync('v0.7.0: suggestion prefix cleaning keeps decimals and clock tim
 
 await testAsync('v0.7.0: Web Chrome UA isolates Desktop helper heartbeat, context, draft sync, composer RPCs, and host status', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 42, at: Date.now(), v: '0.7.0' },
+    hb: { seq: 42, at: Date.now(), v: '0.7.1' },
     context: {
       kind: 'dm',
       title: '会议梳理与PPT助手',
@@ -3965,7 +3965,7 @@ await testAsync('v0.7.0: Web Chrome UA isolates Desktop helper heartbeat, contex
 await testAsync('v0.7.0: Web Safari UA beside bound Work Session uses sdk basic mode instead of Desktop helper context', async () => {
   const sent = [];
   const h = await createPanelHarness({
-    hb: { seq: 7, at: Date.now(), v: '0.7.0' },
+    hb: { seq: 7, at: Date.now(), v: '0.7.1' },
     context: {
       kind: 'dm',
       title: '会议梳理与PPT助手',
@@ -4003,7 +4003,7 @@ await testAsync('v0.7.0: Web Safari UA beside bound Work Session uses sdk basic 
 
 await testAsync('v0.7.0: Mira Desktop Electron UA stays online and binds normally to helper context', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 9, at: Date.now(), v: '0.7.0' },
+    hb: { seq: 9, at: Date.now(), v: '0.7.1' },
     context: {
       kind: 'dm',
       title: '会议梳理与PPT助手',
