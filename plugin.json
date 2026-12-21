@@ -1,7 +1,7 @@
 {
   "name": "poteto-advisor",
   "version": "0.7.4",
-  "description": "Mira right-rail prompt advisor that fills your composer without auto-sending. How to use: open from Right Rail > Apps > Plugin Pages (pin to rail) and hover \"?\": (1) diagnose blockers, (2) rewrite drafts with one-click replace & undo, (3) run read-only rule audits. Basic mode works immediately beside Work Sessions (Desktop & Web); optional local helper auto-starts on macOS & Windows for live sync, DMs/groups, .md strategies & models (MIT, pstack).",
+  "description": "Mira right-rail prompt advisor that fills your composer without auto-sending. Open from Right Rail > Apps > Plugin Pages (pin) and hover \"?\": (1) diagnose blockers, (2) rewrite drafts with one-click fill & undo, (3) run read-only rule audits. Desktop auto-syncs via optional local helper (macOS/Windows); Mira Web isolates Desktop focus with recency-sorted quick room chips (☆ pin) & native composer fill (or paste-only without picking a room). MIT.",
   "homepage": "https://github.com/Rick-Hlp/poteto-advisor",
   "repository": "https://github.com/Rick-Hlp/poteto-advisor",
   "author": {
@@ -24,7 +24,7 @@
       "apiVersion": 1,
       "displayName": "Poteto Advisor",
       "displayNameZh": "土豆参谋",
-      "descriptionZh": "Mira 右侧栏提问参谋与草稿编辑器，全程只回填不自动发送。怎么用：装完在右栏「应用›插件页面」打开（可固定右栏），滑入顶栏「?」看说明：①卡壳点「我现在该问什么」诊断卡点；②有草稿点「帮我改这句话」对比回填并可撤销；③点「体检规则」只读瘦身。工作会话旁零配置即用（含 Web）；装可选本机助手（支持 macOS/Windows 自启，或对智能体说「帮我装土豆参谋本机助手」）解锁实时抓框、私聊群聊、策略与模型切换。MIT。",
+      "descriptionZh": "Mira 右侧栏提问参谋与草稿编辑器，全程只回填不发送。用法：右栏「应用›插件页面」打开（可固定），滑入「?」看说明：①卡壳点「我现在该问什么」；②草稿点「帮我改这句话」对比回填并可撤销；③点「体检规则」只读瘦身。桌面端装可选本机助手（支持 macOS/Windows 自启，或说「帮我装土豆参谋本机助手」）自动抓框跟焦点；网页端支持快捷胶囊选对话（按最近活跃排序，可☆置顶）与原生一键回填，只改草稿可免选。MIT。",
       "icon": "pro.mira/assets/icon.png",
       "cover": "pro.mira/assets/cover.png",
       "screenshots": [
