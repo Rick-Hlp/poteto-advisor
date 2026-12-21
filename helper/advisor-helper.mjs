@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Poteto Advisor local helper (本机助手 v0.7.1).
+// Poteto Advisor local helper (本机助手 v0.7.2).
 // Bridges the sandboxed Mira right-rail panel to:
 //   1. Real-time active room/session binding, live composer draft mirroring, and model inheritance
 //   2. Composer insert / full replace (multiline-safe, NEVER sends) / exact undo
@@ -15,7 +15,7 @@ import { createComposer } from './composer.mjs';
 import { createModelRunner } from './model-runner.mjs';
 import { listStrategies, openStrategyDir, strategyListSignature } from './strategy-loader.mjs';
 
-export const VERSION = '0.7.1';
+export const VERSION = '0.7.2';
 export const HOST_STATUS_LINE = '提问参谋与草稿改写（只回填不发送）：诊断卡点、改写提问、只读体检规则';
 export { dataDir };
 const APP_ID = 'advisor';
@@ -176,6 +176,9 @@ const ops = {
   async activeContext(args) {
     return contextReader.detectActiveContext((args && args.sessionHint) || null, runner.getCachedCatalog());
   },
+  async listTargets() {
+    return contextReader.listAvailableTargets(runner.getCachedCatalog());
+  },
   async readDraft(args) {
     return composer.readDraft(args || {});
   },
@@ -208,6 +211,7 @@ async function answer(pid, id, op, args) {
     if (op === 'runAdvisor') kv['latest.result'] = data;
     if (op === 'catalog') kv['helper.catalog'] = data;
     if (op === 'activeContext') kv['helper.context'] = data;
+    if (op === 'listTargets') kv['helper.targets'] = data;
     if (op === 'listStrategies') kv['helper.strategies'] = data;
     await host.plugin(pid, 'fn.call', { name: 'put', args: { kv } }).catch(async () => {
       for (const [k, v] of Object.entries(kv)) await host.set(pid, k, v);
@@ -302,6 +306,8 @@ async function main() {
   let pendingCatalog = null;
   let ctxProbeAt = 0;
   let ctxWriteAt = 0;
+  let targetsProbeAt = 0;
+  let lastTargetsSig = '';
   let lastTargetSig = '';
   let lastFullSig = '';
   let stratProbeAt = 0;
@@ -336,6 +342,8 @@ async function main() {
         catAt = 0;
         ctxProbeAt = 0;
         ctxWriteAt = 0;
+        targetsProbeAt = 0;
+        lastTargetsSig = '';
         lastTargetSig = '';
         lastFullSig = '';
         stratProbeAt = 0;
@@ -369,7 +377,7 @@ async function main() {
         pendingCatalog = null;
       }
 
-      if (pids.length && now - ctxProbeAt >= 800) {
+      if (pids.length && now - ctxProbeAt >= 250) {
         ctxProbeAt = now;
         const ctx = await contextReader.detectActiveContext(null, runner.getCachedCatalog()).catch(() => null);
         if (ctx) {
@@ -385,6 +393,18 @@ async function main() {
             kvToWrite['helper.context'] = ctx;
             lastFullSig = fullSig;
             ctxWriteAt = now;
+          }
+        }
+      }
+
+      if (pids.length && (targetsProbeAt === 0 || now - targetsProbeAt >= 10000)) {
+        targetsProbeAt = now;
+        const targetsData = await contextReader.listAvailableTargets(runner.getCachedCatalog()).catch(() => null);
+        if (targetsData && Array.isArray(targetsData.targets)) {
+          const sig = targetsData.targets.map((t) => `${t.kind}:${t.targetId}:${t.title}`).join('\n');
+          if (sig !== lastTargetsSig) {
+            kvToWrite['helper.targets'] = targetsData;
+            lastTargetsSig = sig;
           }
         }
       }
@@ -425,7 +445,7 @@ async function main() {
       if (now - sweepAt > 60000) sweepAt = now;
       if (seenReq.size > 4000) seenReq.clear();
 
-      await sleep(380);
+      await sleep(150);
     } catch (e) {
       if (/is not loaded|offline/.test(String(e.message || e))) pidsAt = 0;
       log('轮询异常：' + (e.message || e));

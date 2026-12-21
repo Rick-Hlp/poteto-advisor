@@ -1,4 +1,4 @@
-// Poteto Advisor Mira right-rail panel (v0.7.1).
+// Poteto Advisor Mira right-rail panel (v0.7.2).
 // Universal Mira plugin panel with zero-config session basic mode (space.session.send),
 // local helper enhanced mode (macOS + Windows login auto-start), helper version alignment,
 // hoverable quick-guide popover, strict cross-session isolation, manual draft conflict
@@ -21,8 +21,13 @@
     guideBodyEn: $('guideBodyEn'),
     btnCloseQuickGuide: $('btnCloseQuickGuide'),
     bindingBar: $('bindingBar'),
+    bindTargetWrap: $('bindTargetWrap'),
     bindDot: $('bindDot'),
     bindText: $('bindText'),
+    btnWebTargetTrigger: $('btnWebTargetTrigger'),
+    webTargetMenu: $('webTargetMenu'),
+    webTargetSearch: $('webTargetSearch'),
+    webTargetOptions: $('webTargetOptions'),
     ctxPicker: $('ctxPicker'),
     ctxToggleWrap: $('ctxToggleWrap'),
     ctxToggle: $('ctxToggle'),
@@ -128,7 +133,8 @@
     return /\b(?:Chrome|CriOS|Safari|Firefox|FxiOS|Edg|EdgA|OPR)\//i.test(ua);
   }
 
-  const PANEL_VERSION = '0.7.1';
+  const PANEL_VERSION = '0.7.2';
+  const WEB_TARGET_STORAGE_KEY = 'poteto_advisor_web_target_v1';
   const IS_WINDOWS = detectWindowsPlatform();
   const IS_WEB_SURFACE = detectWebSurface();
   const STORE_INSTALL_CMD_MAC = 'H=$(find ~/.mirasim/plugins/cache -path \'*poteto-advisor*/helper/install.mjs\' 2>/dev/null | sort -V | tail -n 1) && [ -n "$H" ] && ELECTRON_RUN_AS_NODE=1 /Applications/Mira.app/Contents/MacOS/Mira "$H"';
@@ -202,6 +208,11 @@
     lastHbSeenLocalAt: 0,
     catalog: null,
     activeContext: null,
+    webTargets: [],
+    webSelectedTarget: null,
+    webTargetMenuOpen: false,
+    webTargetSearch: '',
+    lastWebTargetOptionsSig: '',
     strategies: [{ id: DEFAULT_STRATEGY_ID, name: DEFAULT_STRATEGY_ID, fallback: true }],
     strategyDir: '~/.mirasim/poteto-advisor/strategies',
     selectedStrategy: DEFAULT_STRATEGY_ID,
@@ -657,6 +668,60 @@
     return Boolean(refreshSdkBound() && hasSpace && space.session && hasFn(space.session, 'send'));
   }
 
+  function canUseDesktopComposer() {
+    return Boolean(state.helperOnline && !IS_WEB_SURFACE);
+  }
+
+  function canUseNativeWebFill() {
+    return Boolean(IS_WEB_SURFACE && hasSpace && space.ui && hasFn(space.ui, 'fillComposer'));
+  }
+
+  function canFillComposer() {
+    return canUseDesktopComposer() || canUseNativeWebFill();
+  }
+
+  function loadWebSelectedTarget() {
+    if (!IS_WEB_SURFACE) return null;
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return null;
+      const raw = localStorage.getItem(WEB_TARGET_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && parsed.kind && parsed.kind !== 'none' && parsed.targetId) {
+        state.webSelectedTarget = parsed;
+        return parsed;
+      }
+    } catch (_) { /* ignore storage errors */ }
+    return null;
+  }
+
+  function saveWebSelectedTarget(target) {
+    if (!IS_WEB_SURFACE) return;
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return;
+      if (!target) {
+        localStorage.removeItem(WEB_TARGET_STORAGE_KEY);
+      } else {
+        localStorage.setItem(WEB_TARGET_STORAGE_KEY, JSON.stringify(target));
+      }
+    } catch (_) { /* ignore storage errors */ }
+  }
+
+  function applyWebTargets(payload) {
+    if (!payload || typeof payload !== 'object' || !Array.isArray(payload.targets)) return;
+    state.webTargets = payload.targets;
+    if (state.webSelectedTarget && state.webSelectedTarget.targetId) {
+      const fresh = state.webTargets.find((t) => (
+        t && t.targetId === state.webSelectedTarget.targetId && t.kind === state.webSelectedTarget.kind
+      ));
+      if (fresh) {
+        state.webSelectedTarget = { ...state.webSelectedTarget, ...fresh };
+        saveWebSelectedTarget(state.webSelectedTarget);
+      }
+    }
+    if (state.webTargetMenuOpen) renderWebTargetMenu();
+  }
+
   function compareSemver(a, b) {
     const parse = (v) => String(v || '').trim().replace(/^v/i, '').split('-')[0].split('.').map((n) => Number.parseInt(n, 10) || 0);
     const pa = parse(a);
@@ -674,28 +739,62 @@
   }
 
   function effectiveBinding() {
-    const ctx = state.helperOnline && state.activeContext && state.activeContext.kind && state.activeContext.kind !== 'none'
-      ? state.activeContext
-      : null;
+    if (IS_WEB_SURFACE) {
+      const picked = state.webSelectedTarget;
+      if (picked && picked.kind && picked.kind !== 'none' && picked.targetId) {
+        const label = KIND_LABELS[picked.kind] || '对话';
+        const title = picked.title || picked.targetId || '已选对话';
+        const composerKind = picked.kind === 'session'
+          ? '会话输入框'
+          : (picked.kind === 'dm' ? '私聊输入框' : (picked.kind === 'general' ? '大厅输入框' : '群聊输入框'));
+        return {
+          kind: picked.kind,
+          kindLabel: label,
+          title,
+          targetId: picked.targetId || '',
+          targetKey: makeTargetKey(picked.kind, picked.targetId, title),
+          composerKind,
+          draftText: '',
+          draftWhere: `${label} · ${title}`,
+          inheritedModel: picked.inheritedModel || null,
+          contextCount: null,
+          workdir: picked.workdir || '',
+          peerUid: picked.peerUid || '',
+          assistantId: picked.assistantId || '',
+          assistantName: picked.assistantName || '',
+          agent: picked.agent || '',
+          isChat: picked.kind === 'dm' || picked.kind === 'group' || picked.kind === 'general',
+          source: 'web-pick',
+        };
+      }
+    } else {
+      const ctx = state.helperOnline && state.activeContext && state.activeContext.kind && state.activeContext.kind !== 'none'
+        ? state.activeContext
+        : null;
 
-    if (ctx) {
-      const label = KIND_LABELS[ctx.kind] || '窗口';
-      const title = ctx.title || ctx.targetId || '当前窗口';
-      return {
-        kind: ctx.kind,
-        kindLabel: label,
-        title,
-        targetId: ctx.targetId || '',
-        targetKey: makeTargetKey(ctx.kind, ctx.targetId, title),
-        composerKind: ctx.composerKind || '',
-        draftText: typeof ctx.draftText === 'string' ? ctx.draftText : '',
-        draftWhere: ctx.draftWhere || `${label} · ${title}`,
-        inheritedModel: ctx.inheritedModel || null,
-        contextCount: typeof ctx.contextCount === 'number' ? Math.max(0, Math.min(MAX_CONTEXT_LIMIT, ctx.contextCount)) : null,
-        workdir: ctx.workdir || '',
-        isChat: ctx.kind === 'dm' || ctx.kind === 'group' || ctx.kind === 'general',
-        source: 'helper',
-      };
+      if (ctx) {
+        const label = KIND_LABELS[ctx.kind] || '窗口';
+        const title = ctx.title || ctx.targetId || '当前窗口';
+        return {
+          kind: ctx.kind,
+          kindLabel: label,
+          title,
+          targetId: ctx.targetId || '',
+          targetKey: makeTargetKey(ctx.kind, ctx.targetId, title),
+          composerKind: ctx.composerKind || '',
+          draftText: typeof ctx.draftText === 'string' ? ctx.draftText : '',
+          draftWhere: ctx.draftWhere || `${label} · ${title}`,
+          inheritedModel: ctx.inheritedModel || null,
+          contextCount: typeof ctx.contextCount === 'number' ? Math.max(0, Math.min(MAX_CONTEXT_LIMIT, ctx.contextCount)) : null,
+          workdir: ctx.workdir || '',
+          peerUid: ctx.peerUid || '',
+          assistantId: ctx.assistantId || '',
+          assistantName: ctx.assistantName || '',
+          agent: ctx.agent || '',
+          isChat: ctx.kind === 'dm' || ctx.kind === 'group' || ctx.kind === 'general',
+          source: 'helper',
+        };
+      }
     }
 
     if (refreshSdkBound()) {
@@ -736,9 +835,9 @@
   }
 
   function isMiraBotBinding(b, activeCtx) {
-    const id = String((activeCtx && activeCtx.assistantId) || '').trim().toLowerCase();
-    const peerUid = String((activeCtx && activeCtx.peerUid) || '').trim().toLowerCase();
-    const name = String((activeCtx && activeCtx.assistantName) || (b && b.title) || '').trim();
+    const id = String((activeCtx && activeCtx.assistantId) || (b && b.assistantId) || '').trim().toLowerCase();
+    const peerUid = String((activeCtx && activeCtx.peerUid) || (b && b.peerUid) || '').trim().toLowerCase();
+    const name = String((activeCtx && activeCtx.assistantName) || (b && b.assistantName) || (b && b.title) || '').trim();
     return id === 'matrix' || peerUid === 'ai-matrix' || /^mira\s*bot$/i.test(name);
   }
 
@@ -901,11 +1000,6 @@
   }
 
   function updateHeartbeatStatus(hb) {
-    if (IS_WEB_SURFACE) {
-      state.helperOnline = false;
-      state.helperInfo = null;
-      return false;
-    }
     const now = Date.now();
     if (hb && typeof hb === 'object') {
       const seq = typeof hb.seq === 'number' ? hb.seq : -1;
@@ -964,6 +1058,7 @@
       renderQuickGuideLang();
       if (state.ctxMenuOpen) setCtxMenuOpen(false);
       if (state.strategyMenuOpen) setStrategyMenuOpen(false);
+      if (state.webTargetMenuOpen) setWebTargetMenuOpen(false);
     }
     if (el.quickGuideCard && el.quickGuideCard.classList) {
       el.quickGuideCard.classList.toggle('hidden', !next);
@@ -1157,6 +1252,7 @@
     state.ctxMenuOpen = next;
     if (next && state.strategyMenuOpen) setStrategyMenuOpen(false);
     if (next && state.guideOpen) setQuickGuideOpen(false);
+    if (next && state.webTargetMenuOpen) setWebTargetMenuOpen(false);
     if (el.ctxPicker && el.ctxPicker.classList) el.ctxPicker.classList.toggle('is-open', next);
     if (el.ctxLimitMenu && el.ctxLimitMenu.classList) el.ctxLimitMenu.classList.toggle('hidden', !next);
     if (el.btnCtxLimit && hasFn(el.btnCtxLimit, 'setAttribute')) {
@@ -1193,27 +1289,145 @@
     toast(parts.join(' · '));
   }
 
+  function setWebTargetMenuOpen(open, opts = {}) {
+    const next = Boolean(open && IS_WEB_SURFACE && state.helperOnline);
+    state.webTargetMenuOpen = next;
+    if (next && state.ctxMenuOpen) setCtxMenuOpen(false);
+    if (next && state.strategyMenuOpen) setStrategyMenuOpen(false);
+    if (next && state.guideOpen) setQuickGuideOpen(false);
+    if (el.bindTargetWrap && el.bindTargetWrap.classList) {
+      el.bindTargetWrap.classList.toggle('is-open', next);
+    }
+    if (el.webTargetMenu && el.webTargetMenu.classList) {
+      el.webTargetMenu.classList.toggle('hidden', !next);
+    }
+    setAttr(el.btnWebTargetTrigger, 'aria-expanded', String(next));
+    if (next) {
+      renderWebTargetMenu();
+      safeFocus(el.webTargetSearch);
+      if (!state.webTargets.length && state.helperOnline) {
+        helperCall('listTargets', {}, 6000)
+          .then((res) => { if (res && Array.isArray(res.targets)) applyWebTargets(res); })
+          .catch(() => {});
+      }
+    } else if (opts && opts.returnFocus) {
+      safeFocus(el.btnWebTargetTrigger);
+    }
+  }
+
+  function renderWebTargetMenu() {
+    if (!el.webTargetOptions) return;
+    const all = Array.isArray(state.webTargets) ? state.webTargets : [];
+    const q = String(state.webTargetSearch || '').trim().toLowerCase();
+    const filtered = q
+      ? all.filter((t) => {
+          if (!t) return false;
+          const kLabel = KIND_LABELS[t.kind] || '';
+          const hay = `${kLabel} ${t.title || ''} ${t.targetId || ''} ${t.agent || ''} ${t.workdir || ''}`.toLowerCase();
+          return hay.includes(q);
+        })
+      : all;
+
+    const cur = state.webSelectedTarget;
+    const curKey = cur && cur.targetId ? `${cur.kind}:${cur.targetId}` : '';
+    const sig = !all.length
+      ? 'empty'
+      : !filtered.length
+        ? `nomatch:${q}`
+        : filtered.map((t) => `${t.kind}:${t.targetId}:${t.title}:${`${t.kind}:${t.targetId}` === curKey ? 1 : 0}`).join('|');
+    if (sig === state.lastWebTargetOptionsSig) return;
+    state.lastWebTargetOptionsSig = sig;
+
+    if (!all.length) {
+      el.webTargetOptions.innerHTML = '<div class="web-target-empty">正在加载对话列表…</div>';
+      return;
+    }
+    if (!filtered.length) {
+      el.webTargetOptions.innerHTML = '<div class="web-target-empty">未找到匹配的对话</div>';
+      return;
+    }
+
+    el.webTargetOptions.innerHTML = filtered.map((t) => {
+      const tKey = `${t.kind}:${t.targetId}`;
+      const isAct = tKey === curKey;
+      const kLabel = KIND_LABELS[t.kind] || '对话';
+      return `
+        <button type="button" class="web-target-opt${isAct ? ' active' : ''}" role="option" aria-selected="${isAct}" data-web-target-key="${esc(tKey)}">
+          <span class="web-target-opt-main">
+            <span class="web-target-badge" data-kind="${esc(t.kind)}">${esc(kLabel)}</span>
+            <span class="web-target-title">${esc(t.title || t.targetId)}</span>
+          </span>
+          <span class="web-target-check">${isAct ? '✓' : ''}</span>
+        </button>
+      `;
+    }).join('');
+
+    if (hasFn(el.webTargetOptions, 'querySelectorAll')) {
+      el.webTargetOptions.querySelectorAll('[data-web-target-key]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pickedKey = (btn && btn.dataset && btn.dataset.webTargetKey) || '';
+          const match = all.find((t) => t && `${t.kind}:${t.targetId}` === pickedKey);
+          if (!match) return;
+          const prevKey = state.lastTargetKey;
+          state.webSelectedTarget = { ...match };
+          saveWebSelectedTarget(state.webSelectedTarget);
+          setWebTargetMenuOpen(false, { returnFocus: true });
+          const nextB = effectiveBinding();
+          state.lastTargetKey = nextB.targetKey;
+          if (prevKey !== nextB.targetKey) {
+            handleTargetSwitch(nextB, prevKey);
+          }
+          renderBindingBar();
+          toast(`已选择：${nextB.kindLabel} · ${nextB.title}`);
+        });
+      });
+    }
+  }
+
   function renderBindingBar() {
     const b = effectiveBinding();
     const limit = getContextLimitForBinding(b);
     state.contextLimit = limit;
 
     if (el.bindingBar && el.bindingBar.dataset) el.bindingBar.dataset.kind = b.kind;
+    if (el.btnReadDraft && el.btnReadDraft.classList) {
+      el.btnReadDraft.classList.toggle('hidden', IS_WEB_SURFACE);
+    }
+    const showWebPicker = Boolean(IS_WEB_SURFACE && state.helperOnline);
+    if (el.btnWebTargetTrigger && el.btnWebTargetTrigger.classList) {
+      el.btnWebTargetTrigger.classList.toggle('hidden', !showWebPicker);
+    }
+    if (el.bindTargetWrap && el.bindTargetWrap.classList) {
+      el.bindTargetWrap.classList.toggle('is-web-picker', showWebPicker);
+    }
     if (el.ctxToggle) el.ctxToggle.checked = state.includeContext;
     if (el.ctxToggleWrap && el.ctxToggleWrap.classList) {
       el.ctxToggleWrap.classList.toggle('active', state.includeContext);
       el.ctxToggleWrap.classList.toggle('is-high', state.includeContext && limit > CONTEXT_LIMIT_WARN_THRESHOLD);
     }
 
-    if (b.kind !== 'none') {
+    if (IS_WEB_SURFACE) {
+      if (b.kind !== 'none') {
+        const suffix = b.source === 'sdk' ? '（基础模式）' : '';
+        const caret = state.helperOnline ? ' ▾' : '';
+        el.bindText.textContent = `${b.kindLabel} · ${b.title}${suffix}${caret}`;
+        el.bindText.title = state.helperOnline
+          ? `当前网页端已选择 ${b.kindLabel}「${b.title}」（已隔离桌面端焦点，点击可切换）`
+          : `当前已通过基础模式绑定工作会话「${b.title}」`;
+      } else {
+        el.bindText.textContent = state.helperOnline
+          ? '点此选择当前对话 ▾'
+          : '网页端模式 · 不跟随桌面端焦点';
+        el.bindText.title = state.helperOnline
+          ? '点此手动选择当前网页端对话（已隔离桌面端焦点与输入框）'
+          : '本机助手未连接；启动本机助手或在工作会话旁打开即可使用';
+      }
+    } else if (b.kind !== 'none') {
       const suffix = b.source === 'sdk' ? '（基础模式）' : '';
       el.bindText.textContent = `${b.kindLabel} · ${b.title}${suffix}`;
       el.bindText.title = b.source === 'sdk'
         ? `当前已通过基础模式绑定工作会话「${b.title}」`
         : `当前已自动绑定 ${b.kindLabel}「${b.title}」`;
-    } else if (IS_WEB_SURFACE) {
-      el.bindText.textContent = '网页端模式 · 不跟随桌面端焦点';
-      el.bindText.title = '本机助手仅绑定 Mira 桌面端窗口，网页端已隔离以防错绑会话；在工作会话旁打开可用基础模式';
     } else if (!state.helperOnline) {
       el.bindText.textContent = '仅本地编辑 · 在工作会话旁打开可用基础模式';
       el.bindText.title = el.bindText.textContent;
@@ -1299,7 +1513,7 @@
 
   function syncLiveDraftFromContext(b, targetSwitched) {
     const entry = getDraftEntry(b.targetKey);
-    if (!state.helperOnline) {
+    if (!canUseDesktopComposer()) {
       if (targetSwitched || el.draftBox.value !== entry.text) {
         el.draftBox.value = entry.text;
       }
@@ -1375,6 +1589,7 @@
   function handleTargetSwitch(b, prevTargetKey) {
     setError('');
     if (state.ctxMenuOpen) setCtxMenuOpen(false);
+    if (state.webTargetMenuOpen) setWebTargetMenuOpen(false);
     state.contextLimit = getContextLimitForBinding(b);
     state.undoConflict = null;
     state.conflictPreviewOpen = false;
@@ -1476,7 +1691,11 @@
 
   function renderHelperStatus() {
     if (IS_WEB_SURFACE) {
-      if (canSessionSend()) {
+      if (state.helperOnline) {
+        el.helperPill.className = 'status-dot status-online';
+        el.helperPill.textContent = '网页在线';
+        el.helperPill.title = '网页端已连本机参谋引擎（模型/策略/上下文可用）；已隔离桌面端焦点与输入框，请在下方选择当前对话';
+      } else if (canSessionSend()) {
         el.helperPill.className = 'status-dot status-basic';
         el.helperPill.textContent = '网页基础';
         el.helperPill.title = '网页端基础模式（当前工作会话 + 一键复制）；已隔离桌面端本机助手，防止跨端错绑会话';
@@ -2060,6 +2279,7 @@
   function setStrategyMenuOpen(open, opts) {
     state.strategyMenuOpen = Boolean(open);
     if (state.strategyMenuOpen && state.guideOpen) setQuickGuideOpen(false);
+    if (state.strategyMenuOpen && state.webTargetMenuOpen) setWebTargetMenuOpen(false);
     if (el.strategyPicker && el.strategyPicker.classList) {
       el.strategyPicker.classList.toggle('is-open', state.strategyMenuOpen);
     }
@@ -2196,7 +2416,7 @@
     pollTick += 1;
     try {
       let data = {};
-      const keys = ['helper.hb', 'helper.context', 'helper.strategies', 'latest.result', 'undo.draft'];
+      const keys = ['helper.hb', 'helper.context', 'helper.strategies', 'latest.result', 'undo.draft', 'helper.targets'];
       if (wantCatalog) keys.splice(1, 0, 'helper.catalog');
       try {
         data = await space.fn('pull', { keys });
@@ -2208,6 +2428,7 @@
           'helper.strategies': await storageGet('helper.strategies'),
           'latest.result': await storageGet('latest.result'),
           'undo.draft': await storageGet('undo.draft'),
+          'helper.targets': await storageGet('helper.targets'),
         };
       }
 
@@ -2218,6 +2439,10 @@
         state.activeContext = null;
       } else if (data['helper.context'] && typeof data['helper.context'] === 'object') {
         state.activeContext = data['helper.context'];
+      }
+
+      if (data['helper.targets'] && typeof data['helper.targets'] === 'object') {
+        applyWebTargets(data['helper.targets']);
       }
 
       if (data['helper.strategies'] && typeof data['helper.strategies'] === 'object') {
@@ -2311,16 +2536,23 @@
     await pollState(true);
     if (state.helperOnline) {
       try {
-        const ctx = await helperCall('activeContext', { sessionHint: state.sessionInfo || null }, 8000).catch(() => null);
-        if (ctx) {
-          state.activeContext = ctx;
-          const b = effectiveBinding();
-          const prevKey = state.lastTargetKey;
-          if (prevKey && b.targetKey !== prevKey) {
-            state.lastTargetKey = b.targetKey;
-            handleTargetSwitch(b, prevKey);
-          } else {
-            syncLiveDraftFromContext(b, false);
+        if (IS_WEB_SURFACE) {
+          const targetsRes = await helperCall('listTargets', {}, 8000).catch(() => null);
+          if (targetsRes && Array.isArray(targetsRes.targets)) {
+            applyWebTargets(targetsRes);
+          }
+        } else {
+          const ctx = await helperCall('activeContext', { sessionHint: state.sessionInfo || null }, 8000).catch(() => null);
+          if (ctx) {
+            state.activeContext = ctx;
+            const b = effectiveBinding();
+            const prevKey = state.lastTargetKey;
+            if (prevKey && b.targetKey !== prevKey) {
+              state.lastTargetKey = b.targetKey;
+              handleTargetSwitch(b, prevKey);
+            } else {
+              syncLiveDraftFromContext(b, false);
+            }
           }
         }
         const cat = await helperCall('catalog', { force: true }, 12000).catch(() => null);
@@ -2333,7 +2565,7 @@
           applyStrategyCatalog(strats);
         }
         renderBindingBar();
-        toast('已同步当前窗口、策略与模型列表');
+        toast(IS_WEB_SURFACE ? '已刷新对话列表、策略与模型目录' : '已同步当前窗口、策略与模型列表');
       } catch (e) {
         setError(e.message || '刷新失败，请稍后重试', 'info');
       }
@@ -2345,8 +2577,10 @@
   }
 
   async function readComposerDraft(silent) {
-    if (!state.helperOnline) {
-      if (!silent) toast('本机助手未连接，请直接在草稿框编辑');
+    if (!canUseDesktopComposer()) {
+      if (!silent) {
+        toast(IS_WEB_SURFACE ? '网页端已隔离桌面端输入框，请直接在草稿框编辑' : '本机助手未连接，请直接在草稿框编辑');
+      }
       return el.draftBox.value;
     }
     const b = effectiveBinding();
@@ -2454,7 +2688,7 @@
     }
 
     // Respect explicit清空此处: never auto-pull main composer after user cleared locally.
-    if (!entry.cleared && (action === 'polish' || (action === 'stuck' && !state.includeContext)) && !draftText && state.helperOnline) {
+    if (!entry.cleared && (action === 'polish' || (action === 'stuck' && !state.includeContext)) && !draftText && canUseDesktopComposer()) {
       const pulled = await readComposerDraft(true);
       if (effectiveBinding().targetKey !== b.targetKey) return;
       if (pulled && pulled.trim()) draftText = pulled.trim();
@@ -2467,6 +2701,11 @@
 
     if (action === 'stuck' && !state.includeContext && !draftText) {
       setError('当前已关闭上下文且输入框为空：请先写一句想法，或打开右上角「带上下文」开关后再点「我现在该问什么」。', 'info');
+      return;
+    }
+
+    if (IS_WEB_SURFACE && state.helperOnline && b.kind === 'none' && action === 'stuck' && state.includeContext && !draftText) {
+      setError('请先在顶栏选择当前对话（或先在草稿框写一句想法）再点「我现在该问什么」。', 'info');
       return;
     }
 
@@ -2534,6 +2773,11 @@
       kind: b.kind || 'none',
       title: b.title || '',
       workdir: b.workdir || (state.activeContext && state.activeContext.workdir) || '',
+      peerUid: b.peerUid || (state.activeContext && state.activeContext.peerUid) || '',
+      assistantId: b.assistantId || (state.activeContext && state.activeContext.assistantId) || '',
+      assistantName: b.assistantName || (state.activeContext && state.activeContext.assistantName) || '',
+      agent: b.agent || (state.activeContext && state.activeContext.agent) || '',
+      inheritedModel: b.inheritedModel || null,
     };
     const reqId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
     // Clear older cancellation suppressions for the same action+target when starting a fresh run.
@@ -2575,7 +2819,7 @@
         action,
         clientReqId: reqId,
         draft: draftText,
-        respectEmptyDraft: Boolean(entry.cleared || !draftText),
+        respectEmptyDraft: Boolean(IS_WEB_SURFACE || entry.cleared || !draftText),
         expectedBinding: reqBinding,
         agent: useInherit ? '' : cfg.modelObj.agent,
         model: useInherit ? '' : cfg.modelObj.modelId,
@@ -2630,7 +2874,19 @@
       setError('当前结果与所在会话不一致，已拦截追加以防错贴。请切回原会话后再操作。', 'info');
       return;
     }
-    if (!state.helperOnline) {
+    if (!canUseDesktopComposer()) {
+      if (canUseNativeWebFill()) {
+        state.writingComposer = true;
+        try {
+          await safePromise(space.ui.fillComposer(cleanText, { mode: 'append' }));
+          toast('已回填到当前网页输入框（未发送）');
+        } catch (_) {
+          await copyText(cleanText);
+        } finally {
+          state.writingComposer = false;
+        }
+        return;
+      }
       await copyText(cleanText);
       return;
     }
@@ -2685,7 +2941,46 @@
       toast('与当前草稿一致，无需重复回填');
       return;
     }
-    if (!state.helperOnline) {
+    if (!canUseDesktopComposer()) {
+      if (canUseNativeWebFill()) {
+        const draftBoxBefore = el.draftBox.value;
+        state.writingComposer = true;
+        try {
+          await safePromise(space.ui.fillComposer(nextText, { mode: 'replace' }));
+          const undoRec = {
+            text: draftBoxBefore,
+            appliedText: nextText,
+            at: Date.now(),
+            preferKind: b.kind !== 'none' ? b.kind : 'auto',
+            targetId: b.targetId || '',
+            targetKey: b.targetKey,
+            bindingTitle: b.title || '',
+          };
+          state.undoByTarget.set(b.targetKey, undoRec);
+          state.undoConflict = null;
+          if (res) res._applied = true;
+          await persistUndoStore();
+
+          const entry = getDraftEntry(b.targetKey);
+          entry.text = nextText;
+          entry.lastLive = nextText;
+          entry.dirty = false;
+          entry.cleared = false;
+          entry.conflict = null;
+          el.draftBox.value = nextText;
+          persistDraftStore();
+          renderDraftDirtyTag();
+          renderDraftConflictBar();
+          updatePrimaryEmphasis();
+          toast('已回填到当前网页输入框（未发送）');
+          if (state.lastResult) renderResult(state.lastResult);
+        } catch (_) {
+          await copyText(nextText);
+        } finally {
+          state.writingComposer = false;
+        }
+        return;
+      }
       await copyText(nextText);
       return;
     }
@@ -2817,7 +3112,39 @@
       setError(`原稿属于「${undo.bindingTitle || undo.targetId}」，当前在「${b.title || b.targetId}」，已拦截以防错贴。请切回原窗口再点撤销。`, 'info');
       return;
     }
-    if (!state.helperOnline) {
+    if (!canUseDesktopComposer()) {
+      if (canUseNativeWebFill()) {
+        state.writingComposer = true;
+        try {
+          await safePromise(space.ui.fillComposer(undo.text, { mode: 'replace' }));
+          const entry = getDraftEntry(b.targetKey);
+          entry.text = undo.text;
+          entry.lastLive = undo.text;
+          entry.dirty = false;
+          entry.cleared = false;
+          entry.conflict = null;
+          el.draftBox.value = undo.text;
+          const clearedAt = Date.now();
+          state.undoByTarget.delete(b.targetKey);
+          state.undoClearedAtByTarget.set(b.targetKey, clearedAt);
+          state.undoConflict = null;
+          if (state.lastResult && state.lastResult.action === 'polish') {
+            state.lastResult._applied = false;
+          }
+          persistDraftStore();
+          await persistUndoStore();
+          renderDraftDirtyTag();
+          renderDraftConflictBar();
+          updatePrimaryEmphasis();
+          toast('已撤销回原草稿（未发送）');
+          if (state.lastResult) renderResult(state.lastResult);
+        } catch (_) {
+          await copyText(undo.text);
+        } finally {
+          state.writingComposer = false;
+        }
+        return;
+      }
       await copyText(undo.text);
       return;
     }
@@ -2919,11 +3246,11 @@
 
   function renderResult(res) {
     if (!res || typeof res !== 'object') return;
-    const online = state.helperOnline;
+    const online = canFillComposer();
     const bCur = effectiveBinding();
     const matched = isResultMatchedToBinding(res, bCur);
     const resKey = res.id || `${res.action}-cur`;
-    const offlineNotice = !online
+    const offlineNotice = !state.helperOnline
       ? '<div class="fallback-note">当前为基础模式（未连接本机助手）：请点「一键复制」手动粘贴到输入框；安装本机助手可解锁一键回填与撤销。</div>'
       : '';
 
@@ -3282,6 +3609,25 @@
       }
     });
   }
+  if (el.btnWebTargetTrigger) {
+    el.btnWebTargetTrigger.addEventListener('click', (e) => {
+      if (e && hasFn(e, 'stopPropagation')) e.stopPropagation();
+      setWebTargetMenuOpen(!state.webTargetMenuOpen);
+    });
+  }
+  if (el.bindText) {
+    el.bindText.addEventListener('click', (e) => {
+      if (!IS_WEB_SURFACE || !state.helperOnline) return;
+      if (e && hasFn(e, 'stopPropagation')) e.stopPropagation();
+      setWebTargetMenuOpen(!state.webTargetMenuOpen);
+    });
+  }
+  if (el.webTargetSearch) {
+    el.webTargetSearch.addEventListener('input', () => {
+      state.webTargetSearch = el.webTargetSearch.value;
+      renderWebTargetMenu();
+    });
+  }
   if (el.btnCtxLimit) {
     el.btnCtxLimit.addEventListener('click', (e) => {
       if (e && hasFn(e, 'stopPropagation')) e.stopPropagation();
@@ -3339,12 +3685,21 @@
       const inCtx = el.ctxPicker && hasFn(el.ctxPicker, 'contains') && e && e.target && el.ctxPicker.contains(e.target);
       if (!inCtx) setCtxMenuOpen(false);
     }
+    if (state.webTargetMenuOpen) {
+      const inWeb = el.bindTargetWrap && hasFn(el.bindTargetWrap, 'contains') && e && e.target && el.bindTargetWrap.contains(e.target);
+      if (!inWeb) setWebTargetMenuOpen(false);
+    }
   });
   document.addEventListener('keydown', (e) => {
     if (!e) return;
     if (state.guideOpen && e.key === 'Escape') {
       if (hasFn(e, 'preventDefault')) e.preventDefault();
       setQuickGuideOpen(false, { returnFocus: true });
+      return;
+    }
+    if (state.webTargetMenuOpen && e.key === 'Escape') {
+      if (hasFn(e, 'preventDefault')) e.preventDefault();
+      setWebTargetMenuOpen(false, { returnFocus: true });
       return;
     }
     if (state.ctxMenuOpen && e.key === 'Escape') {
@@ -3555,6 +3910,7 @@
   async function init() {
     syncThemeContrast();
     await loadPrefs();
+    if (IS_WEB_SURFACE) loadWebSelectedTarget();
     if (refreshSdkBound()) {
       try { state.sessionInfo = await space.session.info(); } catch (_) { state.sessionInfo = null; }
     }
@@ -3564,7 +3920,7 @@
     renderCatalog();
     renderBindingBar();
     if (!state.lastResult) renderEmptyState();
-    setInterval(() => pollState(false), 1000);
+    setInterval(() => pollState(false), 450);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         syncThemeContrast();

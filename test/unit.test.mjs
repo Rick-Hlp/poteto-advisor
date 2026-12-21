@@ -357,7 +357,7 @@ test('composer ordering prioritizes chat textbox for dm/group and session input 
   console.log('PASS: composer prioritizes live contextReader, uses exact-room setValue for DM multiline, and focuses composer via click');
 }
 
-// Async test: session fetchActiveContextHistory defaults to 10, supports up to 50, and detectActiveContext caches actual contextCount
+// Async test: session fetchActiveContextHistory defaults to 10, supports up to 50, and detectActiveContext caches actual contextCount non-blockingly
 {
   let historyCalls = 0;
   const fakeHost = {
@@ -391,9 +391,10 @@ test('composer ordering prioritizes chat textbox for dm/group and session input 
   const reader = createContextReader(fakeHost, () => {});
   const ctx1 = await reader.detectActiveContext(null, null);
   assert.equal(ctx1.kind, 'session');
-  assert.equal(ctx1.contextCount, 14);
+  assert.equal(ctx1.contextCount, null, 'first detectActiveContext must return immediately without blocking on history RPC');
   assert.equal(historyCalls, 1);
 
+  await new Promise((r) => setTimeout(r, 20));
   const ctx2 = await reader.detectActiveContext(null, null);
   assert.equal(ctx2.contextCount, 14);
   assert.equal(historyCalls, 1, 'detectActiveContext should reuse 10s contextCount cache');
@@ -408,7 +409,58 @@ test('composer ordering prioritizes chat textbox for dm/group and session input 
   assert.equal(hist20.messageCount, 14);
   assert.match(hist20.contextText, /用户：问1\b/);
   passed++;
-  console.log('PASS: session history defaults to 10, supports up to 50, and detectActiveContext caches actual contextCount');
+  console.log('PASS: session history defaults to 10, supports up to 50, and detectActiveContext caches actual contextCount non-blockingly');
+}
+
+// Async test: slow chatHistory never blocks detectActiveContext and background refresh populates cache
+{
+  let slowCalls = 0;
+  const slowHost = {
+    async interact(args) {
+      if (args.command === 'nav.history.state') {
+        return { ok: true, data: { current: { tab: 'chats', room: 'dm-slow' } } };
+      }
+      if (args.action === 'read') return { ok: true, matched: 1, window: 'main', text: '' };
+      return { ok: false, matched: 0 };
+    },
+    async request(frame) {
+      if (frame.type === 'chatOpen') {
+        return {
+          ok: true,
+          rooms: [{ id: 'dm-slow', kind: 'dm', title: 'Slow Bot', lastSeq: 5 }],
+          assistants: [{ id: 'slow', uid: 'ai-slow', name: 'Slow Bot', agent: 'codex', model: 'gpt-5.4' }],
+          people: [],
+        };
+      }
+      if (frame.type === 'chatHistory') {
+        slowCalls++;
+        await new Promise((r) => setTimeout(r, 80));
+        return {
+          type: 'chatPage',
+          reqId: frame.reqId,
+          events: [
+            { kind: 'message', seq: 1, ts: '2026-12-21T10:00:00Z', name: 'Alice', text: '消息1' },
+            { kind: 'message', seq: 2, ts: '2026-12-21T10:01:00Z', name: 'Slow Bot', text: '回复1' },
+          ],
+        };
+      }
+      return {};
+    },
+  };
+  const slowReader = createContextReader(slowHost, () => {});
+  const t0 = Date.now();
+  const c1 = await slowReader.detectActiveContext(null, null);
+  const elapsed = Date.now() - t0;
+  assert.equal(c1.contextCount, null);
+  assert.ok(elapsed < 60, `detectActiveContext must not wait for 80ms chatHistory (took ${elapsed}ms)`);
+  assert.equal(slowCalls, 1);
+
+  await new Promise((r) => setTimeout(r, 110));
+  const c2 = await slowReader.detectActiveContext(null, null);
+  assert.equal(c2.contextCount, 2);
+  assert.equal(slowCalls, 1);
+  passed++;
+  console.log('PASS: detectActiveContext returns immediately under slow chatHistory and caches count in background');
 }
 
 // Async test for sandboxed tool reportResult
@@ -519,12 +571,12 @@ test('pickDefaultDirectModel prioritizes balanced flagship models', () => {
   assert.equal(pickDefaultDirectModel(withoutNeon).key, 'codex::gpt-5.4');
 });
 
-test('plugin.json declares v0.7.1 session-scoped app with zero-config basic mode prompts and marketplace metadata', () => {
+test('plugin.json declares v0.7.2 session-scoped app with zero-config basic mode prompts and marketplace metadata', () => {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'plugin.json'), 'utf8'));
   const mira = manifest.extensions['pro.mira'];
   const app = mira.contributes.apps[0];
-  assert.equal(manifest.version, '0.7.1');
+  assert.equal(manifest.version, '0.7.2');
   assert.ok(mira.descriptionZh.length <= 240, 'descriptionZh stays within Mira 240-char cap');
   assert.equal(mira.cover, 'pro.mira/assets/cover.png');
   assert.equal(mira.screenshots.length, 3);
@@ -690,11 +742,13 @@ function parseHtmlNodes(html) {
 async function createPanelHarness({
   prefs = {},
   drafts = null,
-  hb = { seq: 1, at: Date.now(), v: '0.7.1' },
+  hb = { seq: 1, at: Date.now(), v: '0.7.2' },
   context = { kind: 'dm', title: 'Mira Bot', targetId: 'dm-1', draftText: '', contextCount: 3 },
+  targets = null,
   catalog = { capturedAt: 1, models: [] },
   onHelperCall = null,
   sessionSdk = null,
+  fillComposer = null,
   clipboard = undefined,
   execCommand = undefined,
   platform = 'MacIntel',
@@ -730,6 +784,8 @@ async function createPanelHarness({
     'manualCopyBar',
     'strategyMenu',
     'strategyFallbackNote',
+    'btnWebTargetTrigger',
+    'webTargetMenu',
     'ctxLimitMenu',
     'ctxLimitWarn',
     'ctxLimitErr',
@@ -763,7 +819,7 @@ async function createPanelHarness({
     if (dynamicResultEls.has(id)) return dynamicResultEls.get(id);
     if (DYNAMIC_RESULT_IDS.has(id)) return null;
     if (!elements.has(id)) {
-      const isHtmlContainer = id === 'resultArea' || id === 'modelList' || id === 'agentPills' || id === 'quotaControl';
+      const isHtmlContainer = id === 'resultArea' || id === 'modelList' || id === 'agentPills' || id === 'quotaControl' || id === 'webTargetOptions';
       const nodeOpts = id === 'modelModeTabs'
         ? { querySelectorAll: (sel) => (sel === '[data-mode]' ? modeTabButtons : []) }
         : id === 'ctxLimitPresets'
@@ -794,6 +850,7 @@ async function createPanelHarness({
   if (drafts !== null) store.set('ui.drafts', drafts);
   if (hb !== null) store.set('helper.hb', hb);
   if (context !== null) store.set('helper.context', context);
+  if (targets !== null) store.set('helper.targets', targets);
   if (catalog !== null) store.set('helper.catalog', catalog);
 
   const defaultHelperCall = (op, args) => {
@@ -829,6 +886,7 @@ async function createPanelHarness({
         statuses.push({ short: String(short || ''), line: String(line || '') });
         return undefined;
       },
+      ...(fillComposer ? { fillComposer } : {}),
     },
     session: sessionSdk || { bound: () => false },
     fn: async (name, args) => {
@@ -876,10 +934,16 @@ async function createPanelHarness({
     ...(execCommand !== undefined ? { execCommand } : {}),
   };
 
+  const lsMap = new Map();
   const sandbox = {
     document,
     space,
     window: { space },
+    localStorage: {
+      getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+      setItem: (k, v) => { lsMap.set(k, String(v)); },
+      removeItem: (k) => { lsMap.delete(k); },
+    },
     navigator: {
       platform,
       userAgent,
@@ -906,7 +970,7 @@ async function createPanelHarness({
     },
     clearTimeout: (t) => globalThis.clearTimeout(t),
     setInterval: (fn, ms) => {
-      if (ms === 1000) {
+      if (ms === 450 || ms === 1000) {
         pollFn = fn;
         return 1000 + intervals.length;
       }
@@ -2006,7 +2070,7 @@ await testAsync('P0-2: manual draft edit shows 已手改 + draftConflictBar on p
     hOffline.getEl('draftBox').dispatch('input');
     assert.equal(hOffline.getEl('draftDirtyTag').classList.contains('hidden'), false);
 
-    hOffline.store.set('helper.hb', { seq: 2, at: Date.now(), v: '0.7.1' });
+    hOffline.store.set('helper.hb', { seq: 2, at: Date.now(), v: '0.7.2' });
     hOffline.store.set('helper.context', { kind: 'dm', targetId: 'dm-1', title: 'Mira Bot', draftText: '', contextCount: 3 });
     await hOffline.poll();
     assert.equal(hOffline.getEl('draftBox').value, '离线写下的灵感');
@@ -2651,7 +2715,7 @@ await testAsync('v0.6.0: outdated helper version triggers versionBar alert and a
     assert.equal(hOld.getEl('helperPill').textContent, '在线');
     assert.equal(hOld.getEl('versionBar').classList.contains('hidden'), false);
     assert.match(hOld.getEl('versionMsg').textContent, /v0\.5\.0/);
-    assert.match(hOld.getEl('versionMsg').textContent, /v0\.7\.1/);
+    assert.match(hOld.getEl('versionMsg').textContent, /v0\.7\.2/);
 
     hOld.getEl('btnDismissVersion').dispatch('click');
     assert.equal(hOld.getEl('versionBar').classList.contains('hidden'), true);
@@ -2660,7 +2724,7 @@ await testAsync('v0.6.0: outdated helper version triggers versionBar alert and a
   }
 
   const hCur = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.1' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.2' },
   });
   try {
     assert.equal(hCur.getEl('helperPill').textContent, '在线');
@@ -3733,7 +3797,7 @@ await testAsync('v0.7.0: panel switches install command, manual copy hint, and f
 
     // Manual copy fallback shows Ctrl+C on Windows
     const hNoClip = await createPanelHarness({
-      hb: { seq: 1, at: Date.now(), v: '0.7.1' },
+      hb: { seq: 1, at: Date.now(), v: '0.7.2' },
       platform: 'Win32',
       userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
       clipboard: { async writeText() { throw new Error('blocked'); } },
@@ -3758,7 +3822,7 @@ await testAsync('v0.7.0: panel switches install command, manual copy hint, and f
 
 await testAsync('v0.7.0: top-bar hover quick-guide opens on hover/pin, closes on leave/Escape, and status tooltip avoids duplicate prefix', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.1' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.2' },
   });
   try {
     // Check right-rail status tooltip never duplicates "土豆参谋" and stays <= 80 chars
@@ -3824,7 +3888,7 @@ await testAsync('v0.7.0: top-bar hover quick-guide opens on hover/pin, closes on
 
 await testAsync('v0.7.0: stuck suggestions use 方案 A/B + pick-one hint when multiple and stay clean when single', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.1' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.2' },
   });
   try {
     // Multiple suggestions: show pick-one hint + 方案 A / 方案 B pills, and strip leading 1. / 方案 B： prefixes
@@ -3907,9 +3971,10 @@ await testAsync('v0.7.0: suggestion prefix cleaning keeps decimals and clock tim
   assert.equal(fnSrc('pro.mira/ui/panel.js'), base, 'panel.js copy matches src/prompts.mjs');
 });
 
-await testAsync('v0.7.0: Web Chrome UA isolates Desktop helper heartbeat, context, draft sync, composer RPCs, and host status', async () => {
+await testAsync('v0.7.2: Web Chrome UA reuses local helper engine with manual target picker and native fillComposer while isolating Desktop focus & composer', async () => {
+  const filled = [];
   const h = await createPanelHarness({
-    hb: { seq: 42, at: Date.now(), v: '0.7.1' },
+    hb: { seq: 42, at: Date.now(), v: '0.7.2' },
     context: {
       kind: 'dm',
       title: '会议梳理与PPT助手',
@@ -3917,20 +3982,68 @@ await testAsync('v0.7.0: Web Chrome UA isolates Desktop helper heartbeat, contex
       draftText: 'desktop draft',
       contextCount: 5,
     },
+    targets: {
+      capturedAt: Date.now(),
+      targets: [
+        {
+          kind: 'dm',
+          targetId: 'dm-ppt',
+          title: '会议梳理与PPT助手',
+          peerUid: 'ai-ppt',
+          assistantId: 'ppt',
+          assistantName: '会议梳理与PPT助手',
+          agent: 'antigravity',
+          inheritedModel: { key: 'antigravity::gemini-4-neon', agent: 'antigravity', modelId: 'gemini-4-neon', label: 'gemini 4 neon', sourceLabel: '会议梳理与PPT助手 模型' },
+        },
+        {
+          kind: 'dm',
+          targetId: 'dm-ai-codex',
+          title: '官定-Codex',
+          peerUid: 'ai-codex',
+          assistantId: 'codex',
+          assistantName: '官定-Codex',
+          agent: 'codex',
+          inheritedModel: { key: 'codex::gpt-5.4', agent: 'codex', modelId: 'gpt-5.4', label: 'GPT-5.4', sourceLabel: '官定-Codex 模型' },
+        },
+      ],
+    },
+    fillComposer: async (text, opts) => {
+      filled.push({ text, mode: opts && opts.mode });
+      return { ok: true };
+    },
+    onHelperCall: (op, args) => {
+      if (op === 'runAdvisor') {
+        return {
+          ok: true,
+          data: {
+            id: 'res-web-polish',
+            action: 'polish',
+            original: args.draft,
+            rewritten: '网页端改写后的清晰提问',
+            changes: ['明确范围'],
+            execution: {
+              bindingKind: args.expectedBinding.kind,
+              bindingTargetId: args.expectedBinding.targetId,
+              bindingTitle: args.expectedBinding.title,
+            },
+          },
+        };
+      }
+      return { ok: true, data: {} };
+    },
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   });
   try {
-    assert.equal(h.getEl('helperPill').textContent, '网页端');
-    assert.equal(h.getEl('helperPill').className, 'status-dot status-offline');
-    assert.match(h.getEl('bindText').textContent, /网页端模式/);
+    // Initially does NOT bind to Desktop's 会议梳理与PPT助手
+    assert.equal(h.getEl('helperPill').textContent, '网页在线');
+    assert.equal(h.getEl('helperPill').className, 'status-dot status-online');
+    assert.match(h.getEl('bindText').textContent, /点此选择当前对话/);
     assert.doesNotMatch(h.getEl('bindText').textContent, /会议梳理与PPT助手/);
     assert.equal(h.getEl('draftBox').value, '');
     assert.equal(h.statuses.length, 0, 'Web tab must not overwrite shared host status badge');
-    assert.equal(h.getEl('offlineBar').classList.contains('hidden'), false);
-    assert.equal(h.getEl('btnReconnect').classList.contains('hidden'), true);
-    assert.equal(h.getEl('btnCopyInstallCmd').classList.contains('hidden'), true);
-    assert.equal(h.getEl('btnToggleHelp').classList.contains('hidden'), true);
-    assert.equal(h.getEl('offlineHelp').classList.contains('hidden'), true);
+    assert.equal(h.getEl('offlineBar').classList.contains('hidden'), true);
+    assert.equal(h.getEl('btnReadDraft').classList.contains('hidden'), true);
+    assert.equal(h.getEl('btnWebTargetTrigger').classList.contains('hidden'), false);
 
     // Desktop latest.result must not trigger a misleading cross-session notice on Web
     h.store.set('latest.result', {
@@ -3943,29 +4056,50 @@ await testAsync('v0.7.0: Web Chrome UA isolates Desktop helper heartbeat, contex
     await h.poll();
     assert.equal(h.getEl('crossSessionBar').classList.contains('hidden'), true);
 
-    // Clicking readDraft, refresh, and stuck must never call Desktop helper composer RPCs
-    h.getEl('btnReadDraft').dispatch('click');
-    h.getEl('btnRefresh').dispatch('click');
-    h.getEl('btnStuck').dispatch('click');
+    // Open web target picker and select dm · 官定-Codex
+    h.getEl('btnWebTargetTrigger').dispatch('click');
+    assert.equal(h.getEl('webTargetMenu').classList.contains('hidden'), false);
+    const opts = h.getEl('webTargetOptions').querySelectorAll('[data-web-target-key]');
+    const codexOpt = opts.find((b) => b.dataset.webTargetKey === 'dm:dm-ai-codex');
+    assert.ok(codexOpt, '官定-Codex option must be listed in webTargetOptions');
+    codexOpt.dispatch('click');
+
+    assert.match(h.getEl('bindText').textContent, /私聊 · 官定-Codex/);
+    assert.equal(h.getEl('auditBtnLabel').textContent, '体检该 Bot 规则');
+
+    // Run polish -> sends expectedBinding.targetId='dm-ai-codex' with respectEmptyDraft=true
+    h.getEl('draftBox').value = '帮我看看这个报错';
+    h.getEl('draftBox').dispatch('input');
+    h.getEl('btnPolish').dispatch('click');
+    await h.flush(40);
+
+    const runCall = h.calls.find((c) => c.op === 'runAdvisor');
+    assert.ok(runCall, 'Web online mode calls runAdvisor on local helper');
+    assert.equal(runCall.args.expectedBinding.targetId, 'dm-ai-codex');
+    assert.equal(runCall.args.expectedBinding.assistantId, 'codex');
+    assert.equal(runCall.args.respectEmptyDraft, true);
+
+    // Replace uses native space.ui.fillComposer and NEVER calls Desktop replaceDraft or readDraft
+    const btnReplace = h.getEl('btnApplyReplace');
+    assert.ok(btnReplace, 'btnApplyReplace should render when native fillComposer is available');
+    btnReplace.dispatch('click');
     await h.flush(30);
+    assert.deepEqual(filled, [{ text: '网页端改写后的清晰提问', mode: 'replace' }]);
     assert.equal(
-      h.calls.some((c) => ['readDraft', 'replaceDraft', 'insertDraft', 'runAdvisor'].includes(c.op)),
+      h.calls.some((c) => ['readDraft', 'replaceDraft', 'insertDraft'].includes(c.op)),
       false,
-      'Web surface must not invoke Desktop helper RPCs',
+      'Web surface must NEVER call Desktop composer RPCs',
     );
-    assert.ok(h.toasts.includes('网页端已隔离桌面端助手焦点，仅同步本页状态'));
-    assert.equal(h.getEl('offlineHelp').classList.contains('hidden'), true);
-    assert.match(h.getEl('errorBar').textContent, /网页端已隔离桌面端本机助手/);
     assert.equal(h.statuses.length, 0);
   } finally {
     h.dispose();
   }
 });
 
-await testAsync('v0.7.0: Web Safari UA beside bound Work Session uses sdk basic mode instead of Desktop helper context', async () => {
+await testAsync('v0.7.2: Web Safari UA without helper beside bound Work Session uses sdk basic mode', async () => {
   const sent = [];
   const h = await createPanelHarness({
-    hb: { seq: 7, at: Date.now(), v: '0.7.1' },
+    hb: null,
     context: {
       kind: 'dm',
       title: '会议梳理与PPT助手',
@@ -4001,15 +4135,34 @@ await testAsync('v0.7.0: Web Safari UA beside bound Work Session uses sdk basic 
   }
 });
 
-await testAsync('v0.7.0: Mira Desktop Electron UA stays online and binds normally to helper context', async () => {
+await testAsync('v0.7.2: Mira Desktop Electron UA stays online, binds to helper context, mirrors draft, and uses Desktop replaceDraft', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 9, at: Date.now(), v: '0.7.1' },
+    hb: { seq: 9, at: Date.now(), v: '0.7.2' },
     context: {
       kind: 'dm',
       title: '会议梳理与PPT助手',
       targetId: 'dm-ppt',
       draftText: 'desktop draft',
       contextCount: 5,
+    },
+    onHelperCall: (op, args) => {
+      if (op === 'runAdvisor') {
+        return {
+          ok: true,
+          data: {
+            id: 'res-desk-polish',
+            action: 'polish',
+            original: 'desktop draft',
+            rewritten: '桌面端改写稿',
+            changes: ['清晰'],
+            execution: { bindingKind: 'dm', bindingTargetId: 'dm-ppt', bindingTitle: '会议梳理与PPT助手' },
+          },
+        };
+      }
+      if (op === 'replaceDraft') {
+        return { ok: true, data: { ok: true, where: '私聊输入框', previous: 'desktop draft', current: args.text } };
+      }
+      return { ok: true, data: {} };
     },
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) @mirasim/desktop/0.0.912 Chrome/134.0.0.0 Electron/45.4.1 Safari/537.36',
   });
@@ -4019,6 +4172,11 @@ await testAsync('v0.7.0: Mira Desktop Electron UA stays online and binds normall
     assert.match(h.getEl('bindText').textContent, /会议梳理与PPT助手/);
     assert.equal(h.getEl('draftBox').value, 'desktop draft');
     assert.ok(h.statuses.length > 0);
+    h.getEl('btnPolish').dispatch('click');
+    await h.flush(40);
+    h.getEl('btnApplyReplace').dispatch('click');
+    await h.flush(40);
+    assert.equal(h.calls.filter((c) => c.op === 'replaceDraft').length, 1);
   } finally {
     h.dispose();
   }

@@ -523,8 +523,12 @@ export function createModelRunner(host, log, contextReader = null) {
                 targetId: expectedBinding.targetId,
                 title: expectedBinding.title || '',
                 workdir: expectedBinding.workdir || '',
+                peerUid: expectedBinding.peerUid || '',
+                assistantId: expectedBinding.assistantId || '',
+                assistantName: expectedBinding.assistantName || '',
+                agent: expectedBinding.agent || '',
                 draftText: '',
-                inheritedModel: null,
+                inheritedModel: expectedBinding.inheritedModel || null,
               })
         : activeCtx;
 

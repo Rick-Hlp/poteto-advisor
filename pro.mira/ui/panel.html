@@ -29,9 +29,16 @@
             </div>
           </div>
           <div class="bind-row" id="bindingBar" data-kind="none">
-            <div class="bind-target">
+            <div class="bind-target" id="bindTargetWrap">
               <span class="bind-dot" id="bindDot"></span>
               <span class="bind-text" id="bindText">正在识别当前窗口…</span>
+              <button id="btnWebTargetTrigger" class="web-target-trigger hidden" type="button" aria-haspopup="listbox" aria-expanded="false" title="手动选择当前网页端对话">
+                <span>选对话</span>
+              </button>
+              <div id="webTargetMenu" class="web-target-menu hidden" role="dialog" aria-label="选择当前对话">
+                <input id="webTargetSearch" class="web-target-search" type="search" placeholder="搜私聊 / 群聊 / 会话…" aria-label="搜索对话">
+                <div id="webTargetOptions" class="web-target-options" role="listbox"></div>
+              </div>
             </div>
             <div class="ctx-picker" id="ctxPicker">
               <div class="ctx-toggle" id="ctxToggleWrap">

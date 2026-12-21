@@ -433,7 +433,8 @@ export function createContextReader(host, log) {
   }
 
   const contextCountCache = new Map();
-  async function resolveContextCount(kind, targetId, lastSeq) {
+  const contextCountInFlight = new Set();
+  function resolveContextCount(kind, targetId, lastSeq) {
     if (!kind || kind === 'none' || !targetId) return 0;
     const key = `${kind}:${targetId}`;
     const cached = contextCountCache.get(key);
@@ -441,14 +442,92 @@ export function createContextReader(host, log) {
     if (cached && now - cached.at < CTX_COUNT_TTL_MS && cached.lastSeq === lastSeq) {
       return cached.count;
     }
-    try {
-      const res = await fetchActiveContextHistory({ kind, title: '', targetId }, { limit: MAX_CONTEXT_LIMIT });
-      const count = Math.max(0, Math.min(MAX_CONTEXT_LIMIT, Number(res && res.messageCount) || 0));
-      contextCountCache.set(key, { lastSeq, count, at: Date.now() });
-      return count;
-    } catch (_) {
-      return cached ? cached.count : 0;
+    if (!contextCountInFlight.has(key)) {
+      contextCountInFlight.add(key);
+      fetchActiveContextHistory({ kind, title: '', targetId }, { limit: MAX_CONTEXT_LIMIT })
+        .then((res) => {
+          const count = Math.max(0, Math.min(MAX_CONTEXT_LIMIT, Number(res && res.messageCount) || 0));
+          contextCountCache.set(key, { lastSeq, count, at: Date.now() });
+        })
+        .catch(() => {})
+        .finally(() => {
+          contextCountInFlight.delete(key);
+        });
     }
+    return cached ? cached.count : null;
+  }
+
+  async function listAvailableTargets(catalog = null) {
+    const [meta, sessions] = await Promise.all([
+      getChatMeta(false),
+      getSessions(false),
+    ]);
+    const miraBot = findMiraBot(meta && meta.assistants);
+    const rooms = (meta && Array.isArray(meta.rooms)) ? meta.rooms : [];
+    const dmTargets = [];
+    const otherRoomTargets = [];
+    const seenRooms = new Set();
+
+    for (const r of rooms) {
+      if (!r || !r.id || seenRooms.has(r.id)) continue;
+      seenRooms.add(r.id);
+      const resolved = resolveRoomMeta(r.id, meta);
+      const inheritedModel = resolveInheritedModel({
+        kind: resolved.kind,
+        session: null,
+        assistant: resolved.assistant,
+        miraBot: resolved.miraBot || miraBot,
+        catalog,
+      });
+      const item = {
+        kind: resolved.kind,
+        targetId: r.id,
+        title: resolved.title,
+        peerUid: resolved.peerUid || '',
+        assistantId: (resolved.assistant && resolved.assistant.id) || '',
+        assistantName: (resolved.assistant && resolved.assistant.name) || '',
+        agent: (resolved.assistant && resolved.assistant.agent) || '',
+        inheritedModel,
+        lastSeq: resolved.lastSeq,
+      };
+      if (resolved.kind === 'dm') dmTargets.push(item);
+      else otherRoomTargets.push(item);
+    }
+
+    const sessionTargets = [];
+    const sessionList = Array.isArray(sessions) ? sessions : [];
+    for (const s of sessionList) {
+      if (sessionTargets.length >= 15) break;
+      if (!s || !s.sessionKey) continue;
+      const fallbackAgent = s.agent || String(s.sessionKey).split(':')[0] || '';
+      const title = cleanSessionTitle(s.title)
+        || (s.workdir ? path.basename(s.workdir) : '')
+        || (fallbackAgent ? `${fallbackAgent} 工作会话` : s.sessionKey);
+      const inheritedModel = resolveInheritedModel({
+        kind: 'session',
+        session: {
+          agent: fallbackAgent,
+          model: s.model || '',
+          effort: s.effort || '',
+        },
+        assistant: null,
+        miraBot,
+        catalog,
+      });
+      sessionTargets.push({
+        kind: 'session',
+        targetId: s.sessionKey,
+        title,
+        workdir: s.workdir || '',
+        agent: fallbackAgent,
+        inheritedModel,
+      });
+    }
+
+    return {
+      capturedAt: Date.now(),
+      targets: [...dmTargets, ...otherRoomTargets, ...sessionTargets],
+    };
   }
 
   async function detectActiveContext(sessionHint, catalog = null) {
@@ -540,7 +619,7 @@ export function createContextReader(host, log) {
         catalog,
       });
 
-      const contextCount = await resolveContextCount('session', targetId, null);
+      const contextCount = resolveContextCount('session', targetId, null);
 
       return {
         kind: 'session',
@@ -590,7 +669,7 @@ export function createContextReader(host, log) {
       });
 
       const lastSeq = resolved ? resolved.lastSeq : null;
-      const contextCount = await resolveContextCount(kind, roomId, lastSeq);
+      const contextCount = resolveContextCount(kind, roomId, lastSeq);
 
       return {
         kind,
@@ -637,7 +716,7 @@ export function createContextReader(host, log) {
       });
 
       const lastSeq = resolved ? resolved.lastSeq : null;
-      const contextCount = await resolveContextCount(kind, roomId, lastSeq);
+      const contextCount = resolveContextCount(kind, roomId, lastSeq);
 
       return {
         kind,
@@ -757,5 +836,6 @@ export function createContextReader(host, log) {
     detectActiveContext,
     fetchActiveContextHistory,
     getChatMeta,
+    listAvailableTargets,
   };
 }
