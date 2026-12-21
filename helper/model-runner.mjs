@@ -463,6 +463,7 @@ export function createModelRunner(host, log, contextReader = null) {
     strategy = '',
     respectEmptyDraft = false,
     expectedBinding = null,
+    strictBinding = false,
     _timeoutBudgetMs = 150000,
   }) {
     sweepRuns();
@@ -503,13 +504,13 @@ export function createModelRunner(host, log, contextReader = null) {
       checkPrePromptAbort('after-catalog');
 
       let activeCtx = null;
-      if (contextReader && typeof contextReader.detectActiveContext === 'function') {
+      if (!strictBinding && contextReader && typeof contextReader.detectActiveContext === 'function') {
         activeCtx = await contextReader.detectActiveContext(sessionHint, cat).catch(() => null);
       }
       checkPrePromptAbort('after-context');
 
       const hasExpectedBinding = Boolean(expectedBinding && typeof expectedBinding === 'object' && expectedBinding.targetId);
-      const bindingMatchesActive = hasExpectedBinding && Boolean(
+      const bindingMatchesActive = !strictBinding && hasExpectedBinding && Boolean(
         activeCtx
         && activeCtx.targetId === expectedBinding.targetId
         && (!expectedBinding.kind || expectedBinding.kind === 'none' || activeCtx.kind === expectedBinding.kind),
@@ -530,7 +531,9 @@ export function createModelRunner(host, log, contextReader = null) {
                 draftText: '',
                 inheritedModel: expectedBinding.inheritedModel || null,
               })
-        : activeCtx;
+        : (strictBinding
+            ? { kind: 'none', targetId: '', title: '', workdir: '', draftText: '', inheritedModel: null }
+            : activeCtx);
 
       let targetAgent = String(agent || '').trim();
       let targetModel = String(model || '').trim();

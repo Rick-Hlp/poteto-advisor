@@ -62,15 +62,20 @@ You can get started from text alone without relying on screenshots (works on mac
 | Dynamic workspace / Bot / global rule collector | Session agent reads local rules | Yes (auto-discovers rules + custom protected files) |
 | Supported OS / surface | Mira Desktop (macOS / Windows) & Mira Web | **macOS (LaunchAgent) & Windows (silent Startup VBS) auto-start**; Linux (manual run) |
 
-> **Mira Web note:** Mira Web runs strictly in Basic mode (no local helper daemon).
+### Using on Mira Web
+
+- **Isolated from Desktop focus & drafts:** Due to browser sandboxing, Mira Web never follows your Desktop window focus or mirrors Desktop drafts. The status pill shows **网页在线** (Web Online when the local helper is running) or **网页基础** (Web Basic, zero-config beside any Work Session).
+- **1-click room binding for context:** With the local helper online, the top bar displays the 5 most recently active rooms as quick chips; click one to bind that DM, group, or Work Session. Open the selector (**选对话**) to search or pin frequent rooms to the front with `☆`.
+- **Draft-only without picking a room:** If you only want to rewrite text without conversation history, paste directly into the draft box and run polish—the backend strictly avoids falling back to any Desktop room.
+- **Native Web fill without sending:** Replace/append actions on Web use Mira's native `fillComposer` to write into the active browser composer without touching Desktop or auto-sending.
 
 | Field | Value |
 |---|---|
 | Mira plugin ID | `rick-hlp.poteto-advisor@mira` |
-| Version | `0.7.0` |
+| Version | `0.7.4` |
 | GitHub repository | `Rick-Hlp/poteto-advisor` |
 | Entry point | Mira right rail (`Poteto Advisor` / `土豆参谋`) |
-| Supported surfaces | Desktop (macOS / Windows: Basic + auto-start Local Helper) and Web (Basic mode only) |
+| Supported surfaces | Desktop (macOS / Windows: Basic + auto-start Local Helper) and Web (Web Online via local helper + Work Session Basic mode) |
 | Declared plugin permissions | `session:read`, `session:prompt` (for zero-config Basic mode) |
 | License | MIT (methodology derived from `pstack`, Lauren Tan 2026) |
 

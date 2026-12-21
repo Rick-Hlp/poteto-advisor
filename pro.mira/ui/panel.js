@@ -1,4 +1,4 @@
-// Poteto Advisor Mira right-rail panel (v0.7.3).
+// Poteto Advisor Mira right-rail panel (v0.7.4).
 // Universal Mira plugin panel with zero-config session basic mode (space.session.send),
 // local helper enhanced mode (macOS + Windows login auto-start), helper version alignment,
 // hoverable quick-guide popover, strict cross-session isolation, manual draft conflict
@@ -134,7 +134,7 @@
     return /\b(?:Chrome|CriOS|Safari|Firefox|FxiOS|Edg|EdgA|OPR)\//i.test(ua);
   }
 
-  const PANEL_VERSION = '0.7.3';
+  const PANEL_VERSION = '0.7.4';
   const WEB_TARGET_STORAGE_KEY = 'poteto_advisor_web_target_v1';
   const WEB_PINS_STORAGE_KEY = 'poteto_advisor_web_pins_v1';
   const MAX_WEB_PINS = 5;
@@ -2992,6 +2992,7 @@
         draft: draftText,
         respectEmptyDraft: Boolean(IS_WEB_SURFACE || entry.cleared || !draftText),
         expectedBinding: reqBinding,
+        strictBinding: IS_WEB_SURFACE,
         agent: useInherit ? '' : cfg.modelObj.agent,
         model: useInherit ? '' : cfg.modelObj.modelId,
         effort: cfg.effort || '',

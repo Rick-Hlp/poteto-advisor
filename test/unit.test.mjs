@@ -571,12 +571,12 @@ test('pickDefaultDirectModel prioritizes balanced flagship models', () => {
   assert.equal(pickDefaultDirectModel(withoutNeon).key, 'codex::gpt-5.4');
 });
 
-test('plugin.json declares v0.7.3 session-scoped app with zero-config basic mode prompts and marketplace metadata', () => {
+test('plugin.json declares v0.7.4 session-scoped app with zero-config basic mode prompts and marketplace metadata', () => {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'plugin.json'), 'utf8'));
   const mira = manifest.extensions['pro.mira'];
   const app = mira.contributes.apps[0];
-  assert.equal(manifest.version, '0.7.3');
+  assert.equal(manifest.version, '0.7.4');
   assert.ok(mira.descriptionZh.length <= 240, 'descriptionZh stays within Mira 240-char cap');
   assert.equal(mira.cover, 'pro.mira/assets/cover.png');
   assert.equal(mira.screenshots.length, 3);
@@ -742,7 +742,7 @@ function parseHtmlNodes(html) {
 async function createPanelHarness({
   prefs = {},
   drafts = null,
-  hb = { seq: 1, at: Date.now(), v: '0.7.3' },
+  hb = { seq: 1, at: Date.now(), v: '0.7.4' },
   context = { kind: 'dm', title: 'Mira Bot', targetId: 'dm-1', draftText: '', contextCount: 3 },
   targets = null,
   catalog = { capturedAt: 1, models: [] },
@@ -2071,7 +2071,7 @@ await testAsync('P0-2: manual draft edit shows 已手改 + draftConflictBar on p
     hOffline.getEl('draftBox').dispatch('input');
     assert.equal(hOffline.getEl('draftDirtyTag').classList.contains('hidden'), false);
 
-    hOffline.store.set('helper.hb', { seq: 2, at: Date.now(), v: '0.7.3' });
+    hOffline.store.set('helper.hb', { seq: 2, at: Date.now(), v: '0.7.4' });
     hOffline.store.set('helper.context', { kind: 'dm', targetId: 'dm-1', title: 'Mira Bot', draftText: '', contextCount: 3 });
     await hOffline.poll();
     assert.equal(hOffline.getEl('draftBox').value, '离线写下的灵感');
@@ -2352,6 +2352,9 @@ await testAsync('executeUndoWrite passes expectedCurrent, handleUndo rejects mis
   try {
     h.getEl('btnPolish').dispatch('click');
     await h.flush(40);
+    const deskRunCall = h.calls.find((c) => c.op === 'runAdvisor');
+    assert.ok(deskRunCall, 'Desktop Electron UA calls runAdvisor');
+    assert.equal(deskRunCall.args.strictBinding, false, 'Desktop Electron UA must send strictBinding: false');
     h.getEl('btnApplyReplace').dispatch('click');
     await h.flush(40);
 
@@ -2716,7 +2719,7 @@ await testAsync('v0.6.0: outdated helper version triggers versionBar alert and a
     assert.equal(hOld.getEl('helperPill').textContent, '在线');
     assert.equal(hOld.getEl('versionBar').classList.contains('hidden'), false);
     assert.match(hOld.getEl('versionMsg').textContent, /v0\.5\.0/);
-    assert.match(hOld.getEl('versionMsg').textContent, /v0\.7\.3/);
+    assert.match(hOld.getEl('versionMsg').textContent, /v0\.7\.4/);
 
     hOld.getEl('btnDismissVersion').dispatch('click');
     assert.equal(hOld.getEl('versionBar').classList.contains('hidden'), true);
@@ -2725,7 +2728,7 @@ await testAsync('v0.6.0: outdated helper version triggers versionBar alert and a
   }
 
   const hCur = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.3' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.4' },
   });
   try {
     assert.equal(hCur.getEl('helperPill').textContent, '在线');
@@ -3798,7 +3801,7 @@ await testAsync('v0.7.0: panel switches install command, manual copy hint, and f
 
     // Manual copy fallback shows Ctrl+C on Windows
     const hNoClip = await createPanelHarness({
-      hb: { seq: 1, at: Date.now(), v: '0.7.3' },
+      hb: { seq: 1, at: Date.now(), v: '0.7.4' },
       platform: 'Win32',
       userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
       clipboard: { async writeText() { throw new Error('blocked'); } },
@@ -3823,7 +3826,7 @@ await testAsync('v0.7.0: panel switches install command, manual copy hint, and f
 
 await testAsync('v0.7.0: top-bar hover quick-guide opens on hover/pin, closes on leave/Escape, and status tooltip avoids duplicate prefix', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.3' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.4' },
   });
   try {
     // Check right-rail status tooltip never duplicates "土豆参谋" and stays <= 80 chars
@@ -3889,7 +3892,7 @@ await testAsync('v0.7.0: top-bar hover quick-guide opens on hover/pin, closes on
 
 await testAsync('v0.7.0: stuck suggestions use 方案 A/B + pick-one hint when multiple and stay clean when single', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.3' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.4' },
   });
   try {
     // Multiple suggestions: show pick-one hint + 方案 A / 方案 B pills, and strip leading 1. / 方案 B： prefixes
@@ -3975,7 +3978,7 @@ await testAsync('v0.7.0: suggestion prefix cleaning keeps decimals and clock tim
 await testAsync('v0.7.2: Web Chrome UA reuses local helper engine with manual target picker and native fillComposer while isolating Desktop focus & composer', async () => {
   const filled = [];
   const h = await createPanelHarness({
-    hb: { seq: 42, at: Date.now(), v: '0.7.3' },
+    hb: { seq: 42, at: Date.now(), v: '0.7.4' },
     context: {
       kind: 'dm',
       title: '会议梳理与PPT助手',
@@ -4079,6 +4082,7 @@ await testAsync('v0.7.2: Web Chrome UA reuses local helper engine with manual ta
     assert.equal(runCall.args.expectedBinding.targetId, 'dm-ai-codex');
     assert.equal(runCall.args.expectedBinding.assistantId, 'codex');
     assert.equal(runCall.args.respectEmptyDraft, true);
+    assert.equal(runCall.args.strictBinding, true, 'Web Chrome UA must send strictBinding: true');
 
     // Replace uses native space.ui.fillComposer and NEVER calls Desktop replaceDraft or readDraft
     const btnReplace = h.getEl('btnApplyReplace');
@@ -4138,7 +4142,7 @@ await testAsync('v0.7.2: Web Safari UA without helper beside bound Work Session 
 
 await testAsync('v0.7.2: Mira Desktop Electron UA stays online, binds to helper context, mirrors draft, and uses Desktop replaceDraft', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 9, at: Date.now(), v: '0.7.3' },
+    hb: { seq: 9, at: Date.now(), v: '0.7.4' },
     context: {
       kind: 'dm',
       title: '会议梳理与PPT助手',
@@ -4175,6 +4179,9 @@ await testAsync('v0.7.2: Mira Desktop Electron UA stays online, binds to helper 
     assert.ok(h.statuses.length > 0);
     h.getEl('btnPolish').dispatch('click');
     await h.flush(40);
+    const deskRunCall = h.calls.find((c) => c.op === 'runAdvisor');
+    assert.ok(deskRunCall, 'Desktop Electron UA calls runAdvisor');
+    assert.equal(deskRunCall.args.strictBinding, false, 'Desktop Electron UA must send strictBinding: false');
     h.getEl('btnApplyReplace').dispatch('click');
     await h.flush(40);
     assert.equal(h.calls.filter((c) => c.op === 'replaceDraft').length, 1);
@@ -4250,7 +4257,7 @@ await testAsync('v0.7.3: Web Chrome UA renders top-5 #webQuickBar, 1-click switc
   };
 
   const hWeb = await createPanelHarness({
-    hb: { seq: 50, at: Date.now(), v: '0.7.3' },
+    hb: { seq: 50, at: Date.now(), v: '0.7.4' },
     targets: sixTargets,
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   });
@@ -4292,7 +4299,7 @@ await testAsync('v0.7.3: Web Chrome UA renders top-5 #webQuickBar, 1-click switc
 
   // Desktop Electron UA keeps #webQuickBar hidden
   const hDesk = await createPanelHarness({
-    hb: { seq: 51, at: Date.now(), v: '0.7.3' },
+    hb: { seq: 51, at: Date.now(), v: '0.7.4' },
     targets: sixTargets,
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) @mirasim/desktop/0.0.912 Chrome/134.0.0.0 Electron/45.4.1 Safari/537.36',
   });
@@ -4300,6 +4307,136 @@ await testAsync('v0.7.3: Web Chrome UA renders top-5 #webQuickBar, 1-click switc
     assert.equal(hDesk.getEl('webQuickBar').classList.contains('hidden'), true, 'Desktop Electron UA keeps #webQuickBar hidden');
   } finally {
     hDesk.dispose();
+  }
+});
+
+await testAsync('v0.7.4: strictBinding=true with empty expectedBinding skips Desktop detectActiveContext & history and never leaks Desktop room', async () => {
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'poteto-strict-empty-'));
+  const origHome = process.env.HOME;
+  try {
+    process.env.HOME = tmpHome;
+    let detectCalls = 0;
+    let historyCalls = 0;
+    const fake = makeProtocolFakeHost({
+      replyText: JSON.stringify({ original: '纯草稿', rewritten: '纯草稿改写', changes: ['更明确'], note: '' }),
+    });
+    const ctxReader = {
+      async detectActiveContext() {
+        detectCalls += 1;
+        return {
+          kind: 'dm',
+          targetId: 'dm-ai-matrix',
+          title: 'Mira Bot',
+          workdir: '',
+          draftText: '桌面端残留草稿',
+          inheritedModel: null,
+        };
+      },
+      async fetchActiveContextHistory(ctx) {
+        historyCalls += 1;
+        return {
+          kind: ctx.kind,
+          targetId: ctx.targetId,
+          title: ctx.title,
+          messageCount: 3,
+          contextText: '[#1 Alice] 桌面端不应泄露的私聊记录',
+        };
+      },
+    };
+    const runner = createModelRunner(fake.host, () => {}, ctxReader);
+    const res = await runner.runAdvisor({
+      action: 'polish',
+      draft: '纯草稿',
+      respectEmptyDraft: true,
+      strictBinding: true,
+      expectedBinding: { kind: 'none', targetId: '', title: '' },
+      agent: 'antigravity',
+      model: 'gemini-4-neon',
+      includeContext: true,
+    });
+    assert.equal(detectCalls, 0, 'strictBinding=true must skip detectActiveContext completely');
+    assert.equal(historyCalls, 0, 'strictBinding=true with empty expectedBinding must not fetch history');
+    assert.equal(res.execution.contextMessageCount, 0);
+    assert.equal(res.execution.bindingKind, 'none');
+    assert.equal(res.execution.bindingTargetId, '');
+    const promptFrame = fake.sent.find((f) => f.type === 'prompt');
+    assert.ok(promptFrame);
+    assert.doesNotMatch(promptFrame.prompt, /桌面端不应泄露的私聊记录/);
+    assert.doesNotMatch(promptFrame.prompt, /Mira Bot/);
+  } finally {
+    if (origHome === undefined) delete process.env.HOME;
+    else process.env.HOME = origHome;
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+});
+
+await testAsync('v0.7.4: strictBinding=true with explicit expectedBinding skips detectActiveContext and fetches history strictly for Room A', async () => {
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'poteto-strict-pinned-'));
+  const origHome = process.env.HOME;
+  try {
+    process.env.HOME = tmpHome;
+    let detectCalls = 0;
+    const historyTargets = [];
+    const fake = makeProtocolFakeHost({
+      replyText: JSON.stringify({ original: '看看报错', rewritten: '请定位 Codex 私聊里的报错', changes: ['结合上文'], note: '' }),
+    });
+    const ctxReader = {
+      async detectActiveContext() {
+        detectCalls += 1;
+        return {
+          kind: 'dm',
+          targetId: 'dm-ai-matrix',
+          title: 'Mira Bot',
+          workdir: '',
+          draftText: '桌面端 Mira Bot 草稿',
+          inheritedModel: null,
+        };
+      },
+      async fetchActiveContextHistory(ctx) {
+        historyTargets.push({ kind: ctx.kind, targetId: ctx.targetId, title: ctx.title });
+        return {
+          kind: ctx.kind,
+          targetId: ctx.targetId,
+          title: ctx.title,
+          messageCount: 2,
+          contextText: `[#1 Alice] ${ctx.title} 专属上文`,
+        };
+      },
+    };
+    const runner = createModelRunner(fake.host, () => {}, ctxReader);
+    const res = await runner.runAdvisor({
+      action: 'polish',
+      draft: '看看报错',
+      respectEmptyDraft: true,
+      strictBinding: true,
+      expectedBinding: {
+        kind: 'dm',
+        targetId: 'dm-ai-codex',
+        title: '官定-Codex',
+        workdir: '',
+        peerUid: 'ai-codex',
+        assistantId: 'codex',
+        assistantName: '官定-Codex',
+        agent: 'codex',
+      },
+      agent: 'antigravity',
+      model: 'gemini-4-neon',
+      includeContext: true,
+    });
+    assert.equal(detectCalls, 0, 'strictBinding=true must skip detectActiveContext completely');
+    assert.equal(historyTargets.length, 1);
+    assert.equal(historyTargets[0].targetId, 'dm-ai-codex');
+    assert.equal(res.execution.bindingTargetId, 'dm-ai-codex');
+    assert.equal(res.execution.bindingKind, 'dm');
+    assert.equal(res.execution.contextMessageCount, 2);
+    const promptFrame = fake.sent.find((f) => f.type === 'prompt');
+    assert.ok(promptFrame);
+    assert.match(promptFrame.prompt, /官定-Codex 专属上文/);
+    assert.doesNotMatch(promptFrame.prompt, /Mira Bot/);
+  } finally {
+    if (origHome === undefined) delete process.env.HOME;
+    else process.env.HOME = origHome;
+    fs.rmSync(tmpHome, { recursive: true, force: true });
   }
 });
 
