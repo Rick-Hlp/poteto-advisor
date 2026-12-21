@@ -1,4 +1,4 @@
-// Poteto Advisor Mira right-rail panel (v0.7.2).
+// Poteto Advisor Mira right-rail panel (v0.7.3).
 // Universal Mira plugin panel with zero-config session basic mode (space.session.send),
 // local helper enhanced mode (macOS + Windows login auto-start), helper version alignment,
 // hoverable quick-guide popover, strict cross-session isolation, manual draft conflict
@@ -28,6 +28,7 @@
     webTargetMenu: $('webTargetMenu'),
     webTargetSearch: $('webTargetSearch'),
     webTargetOptions: $('webTargetOptions'),
+    webQuickBar: $('webQuickBar'),
     ctxPicker: $('ctxPicker'),
     ctxToggleWrap: $('ctxToggleWrap'),
     ctxToggle: $('ctxToggle'),
@@ -133,8 +134,10 @@
     return /\b(?:Chrome|CriOS|Safari|Firefox|FxiOS|Edg|EdgA|OPR)\//i.test(ua);
   }
 
-  const PANEL_VERSION = '0.7.2';
+  const PANEL_VERSION = '0.7.3';
   const WEB_TARGET_STORAGE_KEY = 'poteto_advisor_web_target_v1';
+  const WEB_PINS_STORAGE_KEY = 'poteto_advisor_web_pins_v1';
+  const MAX_WEB_PINS = 5;
   const IS_WINDOWS = detectWindowsPlatform();
   const IS_WEB_SURFACE = detectWebSurface();
   const STORE_INSTALL_CMD_MAC = 'H=$(find ~/.mirasim/plugins/cache -path \'*poteto-advisor*/helper/install.mjs\' 2>/dev/null | sort -V | tail -n 1) && [ -n "$H" ] && ELECTRON_RUN_AS_NODE=1 /Applications/Mira.app/Contents/MacOS/Mira "$H"';
@@ -210,9 +213,11 @@
     activeContext: null,
     webTargets: [],
     webSelectedTarget: null,
+    webPinnedTargetKeys: [],
     webTargetMenuOpen: false,
     webTargetSearch: '',
     lastWebTargetOptionsSig: '',
+    lastWebQuickBarSig: '',
     strategies: [{ id: DEFAULT_STRATEGY_ID, name: DEFAULT_STRATEGY_ID, fallback: true }],
     strategyDir: '~/.mirasim/poteto-advisor/strategies',
     selectedStrategy: DEFAULT_STRATEGY_ID,
@@ -707,6 +712,89 @@
     } catch (_) { /* ignore storage errors */ }
   }
 
+  function loadWebPinnedTargetKeys() {
+    if (!IS_WEB_SURFACE) return [];
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return [];
+      const raw = localStorage.getItem(WEB_PINS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const clean = [];
+        for (const k of parsed) {
+          if (typeof k === 'string' && k && !clean.includes(k)) {
+            clean.push(k);
+            if (clean.length >= MAX_WEB_PINS) break;
+          }
+        }
+        state.webPinnedTargetKeys = clean;
+        return clean;
+      }
+    } catch (_) { /* ignore storage errors */ }
+    return [];
+  }
+
+  function saveWebPinnedTargetKeys() {
+    if (!IS_WEB_SURFACE) return;
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return;
+      localStorage.setItem(
+        WEB_PINS_STORAGE_KEY,
+        JSON.stringify(state.webPinnedTargetKeys.slice(0, MAX_WEB_PINS)),
+      );
+    } catch (_) { /* ignore storage errors */ }
+  }
+
+  function toggleWebTargetPin(targetKey) {
+    const key = String(targetKey || '').trim();
+    if (!key) return;
+    const prev = Array.isArray(state.webPinnedTargetKeys) ? state.webPinnedTargetKeys : [];
+    if (prev.includes(key)) {
+      state.webPinnedTargetKeys = prev.filter((k) => k !== key);
+    } else {
+      state.webPinnedTargetKeys = [key, ...prev].slice(0, MAX_WEB_PINS);
+    }
+    saveWebPinnedTargetKeys();
+    state.lastWebTargetOptionsSig = '';
+    state.lastWebQuickBarSig = '';
+    renderWebQuickBar();
+    if (state.webTargetMenuOpen) renderWebTargetMenu();
+  }
+
+  function getWebQuickTargets(limit = 5) {
+    const all = Array.isArray(state.webTargets) ? state.webTargets : [];
+    if (!all.length) return [];
+    const byKey = new Map();
+    for (const t of all) {
+      if (!t || !t.targetId) continue;
+      const k = `${t.kind}:${t.targetId}`;
+      if (!byKey.has(k)) byKey.set(k, t);
+    }
+    const out = [];
+    const seen = new Set();
+    const pins = Array.isArray(state.webPinnedTargetKeys) ? state.webPinnedTargetKeys : [];
+    for (const k of pins) {
+      if (out.length >= limit) break;
+      const hit = byKey.get(k);
+      if (hit && !seen.has(k)) {
+        seen.add(k);
+        out.push({ target: hit, key: k, pinned: true });
+      }
+    }
+    const recent = [...byKey.entries()]
+      .filter(([k]) => !seen.has(k))
+      .sort((a, b) => (
+        ((Number(b[1].lastActiveAt) || 0) - (Number(a[1].lastActiveAt) || 0))
+        || ((Number(b[1].lastSeq) || 0) - (Number(a[1].lastSeq) || 0))
+      ));
+    for (const [k, t] of recent) {
+      if (out.length >= limit) break;
+      seen.add(k);
+      out.push({ target: t, key: k, pinned: false });
+    }
+    return out;
+  }
+
   function applyWebTargets(payload) {
     if (!payload || typeof payload !== 'object' || !Array.isArray(payload.targets)) return;
     state.webTargets = payload.targets;
@@ -719,6 +807,7 @@
         saveWebSelectedTarget(state.webSelectedTarget);
       }
     }
+    renderWebQuickBar();
     if (state.webTargetMenuOpen) renderWebTargetMenu();
   }
 
@@ -1263,7 +1352,8 @@
       const b = effectiveBinding();
       const limit = getContextLimitForBinding(b);
       if (el.ctxLimitInput) el.ctxLimitInput.value = String(limit);
-      renderCtxLimitMenu(b, limit);
+      renderWebQuickBar();
+    renderCtxLimitMenu(b, limit);
     } else if (opts.returnFocus) {
       safeFocus(el.btnCtxLimit);
     }
@@ -1315,26 +1405,100 @@
     }
   }
 
+  function selectWebTarget(target, opts = {}) {
+    if (!target || !target.targetId) return;
+    const prevKey = state.lastTargetKey;
+    state.webSelectedTarget = { ...target };
+    saveWebSelectedTarget(state.webSelectedTarget);
+    if (opts.closeMenu) setWebTargetMenuOpen(false, { returnFocus: Boolean(opts.returnFocus) });
+    const nextB = effectiveBinding();
+    state.lastTargetKey = nextB.targetKey;
+    if (prevKey !== nextB.targetKey) {
+      handleTargetSwitch(nextB, prevKey);
+    }
+    renderBindingBar();
+    toast(`已选择：${nextB.kindLabel} · ${nextB.title}`);
+  }
+
+  function renderWebQuickBar() {
+    if (!el.webQuickBar) return;
+    const show = Boolean(IS_WEB_SURFACE && state.helperOnline && state.webTargets.length > 0);
+    if (el.webQuickBar.classList) el.webQuickBar.classList.toggle('hidden', !show);
+    if (!show) {
+      state.lastWebQuickBarSig = '';
+      return;
+    }
+    const items = getWebQuickTargets(5);
+    const curKey = effectiveBinding().targetKey;
+    const sig = items.map((it) => (
+      `${it.key}:${it.target.title || ''}:${it.pinned ? 1 : 0}:${it.key === curKey ? 1 : 0}`
+    )).join('|');
+    if (sig === state.lastWebQuickBarSig) return;
+    state.lastWebQuickBarSig = sig;
+
+    el.webQuickBar.innerHTML = items.map((it) => {
+      const t = it.target;
+      const isAct = it.key === curKey;
+      const kLabel = KIND_LABELS[t.kind] || '对话';
+      const title = t.title || t.targetId;
+      const star = it.pinned ? '<span class="web-quick-pin-star" aria-hidden="true">★</span>' : '';
+      return `<button type="button" class="web-quick-chip${isAct ? ' is-active' : ''}" data-web-quick-key="${esc(it.key)}" title="${esc(kLabel + ' · ' + title)}">${star}<span class="web-quick-chip-label">${esc(title)}</span></button>`;
+    }).join('');
+
+    if (hasFn(el.webQuickBar, 'querySelectorAll')) {
+      el.webQuickBar.querySelectorAll('[data-web-quick-key]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pickedKey = (btn && btn.dataset && btn.dataset.webQuickKey) || '';
+          const match = items.find((it) => it.key === pickedKey);
+          if (match) selectWebTarget(match.target, { closeMenu: state.webTargetMenuOpen });
+        });
+      });
+    }
+  }
+
   function renderWebTargetMenu() {
     if (!el.webTargetOptions) return;
     const all = Array.isArray(state.webTargets) ? state.webTargets : [];
     const q = String(state.webTargetSearch || '').trim().toLowerCase();
-    const filtered = q
-      ? all.filter((t) => {
-          if (!t) return false;
-          const kLabel = KIND_LABELS[t.kind] || '';
-          const hay = `${kLabel} ${t.title || ''} ${t.targetId || ''} ${t.agent || ''} ${t.workdir || ''}`.toLowerCase();
-          return hay.includes(q);
-        })
-      : all;
+    const pinSet = new Set(Array.isArray(state.webPinnedTargetKeys) ? state.webPinnedTargetKeys : []);
+    const sortByRecency = (list) => [...list].sort((a, b) => (
+      ((Number(b.lastActiveAt) || 0) - (Number(a.lastActiveAt) || 0))
+      || ((Number(b.lastSeq) || 0) - (Number(a.lastSeq) || 0))
+    ));
 
     const cur = state.webSelectedTarget;
     const curKey = cur && cur.targetId ? `${cur.kind}:${cur.targetId}` : '';
+
+    let sections = [];
+    if (q) {
+      const filtered = all.filter((t) => {
+        if (!t) return false;
+        const kLabel = KIND_LABELS[t.kind] || '';
+        const hay = `${kLabel} ${t.title || ''} ${t.targetId || ''} ${t.agent || ''} ${t.workdir || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+      if (filtered.length) sections = [{ label: '', items: sortByRecency(filtered) }];
+    } else {
+      const recentItems = getWebQuickTargets(5).map((it) => it.target);
+      const dmItems = sortByRecency(all.filter((t) => t && t.kind === 'dm'));
+      const grpItems = sortByRecency(all.filter((t) => t && (t.kind === 'group' || t.kind === 'general')));
+      const sessItems = sortByRecency(all.filter((t) => t && t.kind === 'session'));
+      if (recentItems.length) sections.push({ label: '最近活跃', items: recentItems });
+      if (dmItems.length) sections.push({ label: '私聊 / Bot', items: dmItems });
+      if (grpItems.length) sections.push({ label: '群聊 / 频道', items: grpItems });
+      if (sessItems.length) sections.push({ label: '工作会话', items: sessItems });
+    }
+
     const sig = !all.length
       ? 'empty'
-      : !filtered.length
+      : !sections.length
         ? `nomatch:${q}`
-        : filtered.map((t) => `${t.kind}:${t.targetId}:${t.title}:${`${t.kind}:${t.targetId}` === curKey ? 1 : 0}`).join('|');
+        : sections.map((sec) => (
+          sec.label + '>' + sec.items.map((t) => {
+            const k = `${t.kind}:${t.targetId}`;
+            return `${k}:${t.title}:${k === curKey ? 1 : 0}:${pinSet.has(k) ? 1 : 0}`;
+          }).join(',')
+        )).join('|');
     if (sig === state.lastWebTargetOptionsSig) return;
     state.lastWebTargetOptionsSig = sig;
 
@@ -1342,43 +1506,49 @@
       el.webTargetOptions.innerHTML = '<div class="web-target-empty">正在加载对话列表…</div>';
       return;
     }
-    if (!filtered.length) {
+    if (!sections.length) {
       el.webTargetOptions.innerHTML = '<div class="web-target-empty">未找到匹配的对话</div>';
       return;
     }
 
-    el.webTargetOptions.innerHTML = filtered.map((t) => {
+    const renderOpt = (t) => {
       const tKey = `${t.kind}:${t.targetId}`;
       const isAct = tKey === curKey;
+      const isPinned = pinSet.has(tKey);
       const kLabel = KIND_LABELS[t.kind] || '对话';
+      const pinTitle = isPinned ? '取消置顶' : '置顶到快捷栏';
       return `
-        <button type="button" class="web-target-opt${isAct ? ' active' : ''}" role="option" aria-selected="${isAct}" data-web-target-key="${esc(tKey)}">
+        <div class="web-target-opt${isAct ? ' active' : ''}" role="option" aria-selected="${isAct}" data-web-target-key="${esc(tKey)}">
           <span class="web-target-opt-main">
             <span class="web-target-badge" data-kind="${esc(t.kind)}">${esc(kLabel)}</span>
             <span class="web-target-title">${esc(t.title || t.targetId)}</span>
           </span>
-          <span class="web-target-check">${isAct ? '✓' : ''}</span>
-        </button>
+          <span class="web-target-opt-right">
+            <button type="button" class="web-target-pin-btn${isPinned ? ' is-pinned' : ''}" data-web-pin="${esc(tKey)}" title="${esc(pinTitle)}" aria-label="${esc(pinTitle)}">${isPinned ? '★' : '☆'}</button>
+            <span class="web-target-check">${isAct ? '✓' : ''}</span>
+          </span>
+        </div>
       `;
-    }).join('');
+    };
+
+    el.webTargetOptions.innerHTML = sections.map((sec) => (
+      (sec.label ? `<div class="web-target-group">${esc(sec.label)}</div>` : '')
+      + sec.items.map(renderOpt).join('')
+    )).join('');
 
     if (hasFn(el.webTargetOptions, 'querySelectorAll')) {
-      el.webTargetOptions.querySelectorAll('[data-web-target-key]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const pickedKey = (btn && btn.dataset && btn.dataset.webTargetKey) || '';
+      el.webTargetOptions.querySelectorAll('[data-web-pin]').forEach((pinBtn) => {
+        pinBtn.addEventListener('click', (e) => {
+          if (e && hasFn(e, 'stopPropagation')) e.stopPropagation();
+          const pinKey = (pinBtn && pinBtn.dataset && pinBtn.dataset.webPin) || '';
+          if (pinKey) toggleWebTargetPin(pinKey);
+        });
+      });
+      el.webTargetOptions.querySelectorAll('[data-web-target-key]').forEach((row) => {
+        row.addEventListener('click', () => {
+          const pickedKey = (row && row.dataset && row.dataset.webTargetKey) || '';
           const match = all.find((t) => t && `${t.kind}:${t.targetId}` === pickedKey);
-          if (!match) return;
-          const prevKey = state.lastTargetKey;
-          state.webSelectedTarget = { ...match };
-          saveWebSelectedTarget(state.webSelectedTarget);
-          setWebTargetMenuOpen(false, { returnFocus: true });
-          const nextB = effectiveBinding();
-          state.lastTargetKey = nextB.targetKey;
-          if (prevKey !== nextB.targetKey) {
-            handleTargetSwitch(nextB, prevKey);
-          }
-          renderBindingBar();
-          toast(`已选择：${nextB.kindLabel} · ${nextB.title}`);
+          if (match) selectWebTarget(match, { closeMenu: true, returnFocus: true });
         });
       });
     }
@@ -1458,6 +1628,7 @@
       el.btnCtxLimit.title = `调整本会话带入上文条数：${countNote}（仅记住当前会话，切到新会话默认回 10 条）${warnSuffix}`;
     }
 
+    renderWebQuickBar();
     renderCtxLimitMenu(b, limit);
     renderAuditEntry(b);
     renderDraftDirtyTag();
@@ -3910,7 +4081,10 @@
   async function init() {
     syncThemeContrast();
     await loadPrefs();
-    if (IS_WEB_SURFACE) loadWebSelectedTarget();
+    if (IS_WEB_SURFACE) {
+      loadWebSelectedTarget();
+      loadWebPinnedTargetKeys();
+    }
     if (refreshSdkBound()) {
       try { state.sessionInfo = await space.session.info(); } catch (_) { state.sessionInfo = null; }
     }

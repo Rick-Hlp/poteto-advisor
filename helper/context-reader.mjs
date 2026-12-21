@@ -479,6 +479,10 @@ export function createContextReader(host, log) {
         miraBot: resolved.miraBot || miraBot,
         catalog,
       });
+      const lastActiveAt = Math.max(
+        Date.parse(r.last && r.last.ts) || 0,
+        Date.parse(r.handed && r.handed.ts) || 0,
+      );
       const item = {
         kind: resolved.kind,
         targetId: r.id,
@@ -489,16 +493,27 @@ export function createContextReader(host, log) {
         agent: (resolved.assistant && resolved.assistant.agent) || '',
         inheritedModel,
         lastSeq: resolved.lastSeq,
+        lastActiveAt,
       };
       if (resolved.kind === 'dm') dmTargets.push(item);
       else otherRoomTargets.push(item);
     }
 
+    const sortRoomsDesc = (a, b) => (
+      ((b.lastActiveAt || 0) - (a.lastActiveAt || 0))
+      || ((Number(b.lastSeq) || 0) - (Number(a.lastSeq) || 0))
+      || String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN')
+    );
+    dmTargets.sort(sortRoomsDesc);
+    otherRoomTargets.sort(sortRoomsDesc);
+
     const sessionTargets = [];
-    const sessionList = Array.isArray(sessions) ? sessions : [];
-    for (const s of sessionList) {
-      if (sessionTargets.length >= 15) break;
-      if (!s || !s.sessionKey) continue;
+    const orderedSessions = (Array.isArray(sessions) ? sessions : [])
+      .filter((s) => s && s.sessionKey)
+      .map((s) => ({ s, lastActiveAt: Number(s.updatedAt || s.createdAt || 0) || 0 }))
+      .sort((a, b) => b.lastActiveAt - a.lastActiveAt)
+      .slice(0, 15);
+    for (const { s, lastActiveAt } of orderedSessions) {
       const fallbackAgent = s.agent || String(s.sessionKey).split(':')[0] || '';
       const title = cleanSessionTitle(s.title)
         || (s.workdir ? path.basename(s.workdir) : '')
@@ -521,6 +536,7 @@ export function createContextReader(host, log) {
         workdir: s.workdir || '',
         agent: fallbackAgent,
         inheritedModel,
+        lastActiveAt,
       });
     }
 

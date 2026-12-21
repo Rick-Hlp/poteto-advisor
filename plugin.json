@@ -1,6 +1,6 @@
 {
   "name": "poteto-advisor",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "Mira right-rail prompt advisor that fills your composer without auto-sending. How to use: open from Right Rail > Apps > Plugin Pages (pin to rail) and hover \"?\": (1) diagnose blockers, (2) rewrite drafts with one-click replace & undo, (3) run read-only rule audits. Basic mode works immediately beside Work Sessions (Desktop & Web); optional local helper auto-starts on macOS & Windows for live sync, DMs/groups, .md strategies & models (MIT, pstack).",
   "homepage": "https://github.com/Rick-Hlp/poteto-advisor",
   "repository": "https://github.com/Rick-Hlp/poteto-advisor",
