@@ -43,7 +43,7 @@ You can get started from text alone without relying on screenshots (works on mac
 ### Step 3: Four everyday workflows
 
 1. **Workflow A — Stuck and unsure what to ask next ("我现在该问什么")**
-   - Keep the top-right context toggle checked (`最近 10 条` by default; click the count pill to pick `1 / 2 / 5 / 10 / 20` or enter `1–50`, remembered per session; uncheck to inspect your draft only).
+   - With the helper online, choose the context for the current conversation: recent N messages (10 by default, adjustable from 1 to 50), all messages, individually selected messages, or draft only.
    - Click **我现在该问什么**. The panel returns a plain-language blocker diagnosis, 1–2 missing alignment points, plain explanations of key domain terms, and ready-to-send option cards (labeled `方案 A` / `方案 B` when multiple options exist — pick just one, no need to send all).
    - Click **追加到草稿（不发送）** (helper online) to append to the main composer, or **一键复制** (basic mode) to copy.
 2. **Workflow B — Sharpening a rough draft ("帮我改这句话")**
@@ -73,7 +73,7 @@ You can get started from text alone without relying on screenshots (works on mac
 | Dynamic workspace / Bot / global rule collector | Session agent reads local rules | Yes (auto-discovers rules + custom protected files) |
 | Supported OS / surface | Mira Desktop (macOS / Windows / Linux) & Mira Web, including phone-sized touch | macOS LaunchAgent, Windows Startup VBS, Linux systemd user service or XDG Autostart |
 
-### Using on Mira Web
+### Using on Mira Web and phone
 
 - **Isolated from Desktop focus & drafts:** Due to browser sandboxing, Mira Web never follows your Desktop window focus or mirrors Desktop drafts. The status pill shows **网页在线** (Web Online when the local helper is running) or **网页基础** (Web Basic, zero-config beside any Work Session).
 - **Browse conversations by type:** Open the selector (**选对话**) to browse and search DMs, groups, Work Sessions or the lobby. On phones, quick picks are in **最近** (Recent). Wide Web panels also show quick chips at the top. Use `☆` to pin a conversation in Recent.
