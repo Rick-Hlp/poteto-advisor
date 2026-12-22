@@ -3003,7 +3003,8 @@ await testAsync('panel.js cleans polish display/replace/copy and stuck display/i
 
 test('src/prompts.mjs and pro.mira/ui/panel.js keep identical cleanMarkdownToPlainText implementation', () => {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-  const normBlock = (src) => {
+  const normBlock = (source) => {
+    const src = source.replace(/\r\n/g, '\n');
     const start = src.indexOf('const DUNDER_IDENTIFIERS = new Set([');
     const end = src.indexOf('\n  return out.join(\'\\n\');\n}', start) !== -1
       ? src.indexOf('\n  return out.join(\'\\n\');\n}', start) + '\n  return out.join(\'\\n\');\n}'.length
@@ -3973,7 +3974,7 @@ await testAsync('v0.7.0: suggestion prefix cleaning keeps decimals and clock tim
     assert.equal(one.suggestions[0].label, expected, `label ${input}`);
   }
   const fnSrc = (rel) => {
-    const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', rel), 'utf8');
+    const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', rel), 'utf8').replace(/\r\n/g, '\n');
     const m = /function stripLeadingSuggestionPrefix\(raw\) \{[\s\S]*?\n\s*return s;\n\s*\}/.exec(src);
     assert.ok(m, `stripLeadingSuggestionPrefix found in ${rel}`);
     return m[0].split('\n').map((l) => l.trim()).join('\n');
