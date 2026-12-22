@@ -4,7 +4,7 @@
 
 [English](./README.md) | **简体中文**
 
-挂在 Mira 右侧栏的提问参谋与提示词编辑器。它帮你诊断对话卡在哪、把粗糙草稿改写成结构扎实的提问，并对生效中的规则文件做只读体检。所有回填操作都只把文字放进输入框，**绝不自动发送**，最后按回车发出去的一定是你自己。
+挂在 Mira 右侧栏的提问参谋与提示词编辑器。它帮你诊断对话卡在哪、把粗糙草稿改写成结构扎实的提问，并对生效中的规则给出只读的瘦身建议。所有回填操作都只把文字放进输入框，**绝不自动发送**，最后按回车发出去的一定是你自己。
 
 ## 功能预览
 
@@ -13,7 +13,7 @@
 - [上手与三平台安装](pro.mira/assets/shot-1-guide.png) · 点顶栏「?」看使用说明，在「安装引导」中按系统选命令。
 - [桌面、网页与手机](pro.mira/assets/shot-2-relay.png) · 主机在线时，网页与手机可通过主机中继使用增强功能。手机竖屏采用触控底部抽屉。主机离线时，手机自动退回当前工作会话，支持复制和客户端可用时的原生回填。
 - [按分类选对话与上下文](pro.mira/assets/shot-3-context.png) · 在网页或手机按 Bot 私聊、群聊、工作会话或大厅切换目标，上文可选最近 N 条、全部、逐条勾选或仅草稿。
-- [策略、模型与只读体检](pro.mira/assets/shot-4-tuning.png) · 热切换外置策略，选择模型、额度和思考深度。按当前对话检查项目、Bot 或公共规则，输出分类建议。
+- [策略、模型与规则瘦身建议](pro.mira/assets/shot-4-tuning.png) · 热切换外置策略，选择模型、额度和思考深度。按当前对话查看项目、Bot 或公共规则，给出可选的瘦身建议。
 
 截图使用当前面板与虚构演示数据。
 
@@ -50,8 +50,8 @@
    - 在主输入框或面板草稿框写下你的想法（如「刚才那个继续修，把报错解决」）。需要只清面板框不动主框时点 **清空此处**；想主动同步主框点 **从主框读取**。
    - 点击 **帮我改这句话**。默认整宽单列上方先看「改后」纯文本（无裸 Markdown 符号），下方折叠展示「改前（原草稿）」；右栏宽 `≥ 520 px` 且长度比 `≤ 2.5` 倍时自动出现 **左右对比 / 单列阅读** 切换；改动理由收在 **查看改动理由** 内。
    - 满意后点底部吸底栏 **回填到当前会话（不发送）** 替换主输入框，核对后自己按回车发送；后悔了点 **撤销回原稿**（若回填后你又改过输入框，系统会自动拦截并弹出冲突对比卡，绝不盲盖）。
-3. **场景 C · 规则文件越写越胖想做大扫除（点底部「体检规则 · 只读」）**
-   - 按钮标题与扫描范围会自动跟随当前窗口切换：工作会话显示 `体检本项目规则`，非 Mira Bot 私聊显示 `体检该 Bot 规则`，Mira Bot 私聊 / 群聊 / 大厅显示 `体检公共规则`。
+3. **场景 C · 规则文件越写越胖想瘦身（点底部「规则瘦身建议 · 只读」）**
+   - 按钮标题与扫描范围会自动跟随当前窗口切换：工作会话显示 `本项目规则瘦身建议`，非 Mira Bot 私聊显示 `该 Bot 规则瘦身建议`，Mira Bot 私聊 / 群聊 / 大厅显示 `公共规则瘦身建议`。
    - 点击按钮后严格只读扫描生效中的活规则与活记忆（自动跳过 `.bak*` 备份、归档与一次性核对单），输出四分类卡片（`建议删`、`改自动检查`、`压成一句话`、`保留`）及可展开的 **已检查文件清单**。
    - 点 **复制完整对比表 (Markdown)** 留档或发给协作人。全程零文件修改，且受保护规则文件在代码层永不被归入「建议删」。
 4. **场景 D · 切换外置 `.md` 策略与参谋模型（本机助手模式）**
@@ -63,14 +63,14 @@
 | 能力 | 基础模式（零配置 · 桌面端 / Web 端） | 增强模式（可选本机助手 · 桌面端） |
 |---|---|---|
 | 商店安装后立即可用 | 是（在任意工作会话旁打开即用） | 是（对智能体说「帮我装土豆参谋本机助手」或运行一行命令） |
-| 卡壳诊断 / 草稿改写 / 只读规则体检 | 是（走 Mira 原生当前会话通道） | 是（独立后台直跑，不打断当前会话） |
+| 卡壳诊断 / 草稿改写 / 规则瘦身建议 | 是（走 Mira 原生当前会话通道） | 是（独立后台直跑，不打断当前会话） |
 | 手动贴草稿与一键复制（含手动复制兜底） | 是 | 是 |
 | 实时抓主输入框、一键回填与防覆盖撤销 | 需手动复制粘贴 | 是（React 同步 `setValue` + 写后回读校验） |
 | Bot 私聊、群聊、大厅与独立频道窗口 | 仅支持工作会话 | 是（自动识别切换 + 跨会话防错写） |
 | 上下文条数按会话定制（1～50 条） | 跟随当前工作会话 | 是（最近 `1/2/5/10/20/50` 或手输 `1～50`、全部、自选、仅草稿） |
 | 抽屉切模型（固定/跟随/临时）、额度与思考深度 | 跟随当前工作会话模型 | 是（全目录全局搜索 + 额度来源切换） |
 | 外置 `.md` 策略热切换 | 使用内置默认策略 | 是（默认 `~/.mirasim/poteto-advisor/strategies`） |
-| 动态只读规则体检与自定义受保护规则 | 由当前会话只读检查 | 是（自动扫描工作区 / Bot / `~/.mirasim` 规则） |
+| 规则瘦身建议与自定义受保护规则 | 由当前会话只读检查 | 是（自动扫描工作区 / Bot / `~/.mirasim` 规则） |
 | 平台支持 | Mira Desktop（macOS / Windows / Linux）、Mira Web（含手机竖屏触屏） | macOS LaunchAgent、Windows 启动目录 VBS、Linux systemd 用户服务或 XDG Autostart |
 
 ### 网页端与手机端使用说明
@@ -104,11 +104,13 @@
 - **纯文本排版清洗。** 改写正文与建议问话在提示词层和输出层双重去除 `###`、`**`、`- [ ]` 等裸 Markdown 标记，转换为干净纯文本（保留真实命令、路径与代码块），直接发到聊天或会话框不乱码。
 - **真实复制兜底。** 自动复制失败时自动弹出已全选的只读手动复制框（macOS 提示 `Cmd+C`，Windows 和 Linux 提示 `Ctrl+C`）。触屏上可长按只读文字手动选取和复制。
 
-### 3. 动态只读规则体检
+### 3. 规则瘦身建议
 
-- **工作会话（`体检本项目规则`）。** 扫描当前工作区 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`.cursorrules`、`.windsurfrules`、`.github/copilot-instructions.md`、`.gemini/AGENTS.md`、`.gemini/rules/*.md`、`.cursor/rules/*.md|*.mdc`、可选项目规则包、用户全局规则及自定义/受保护规则文件。
-- **非 Mira Bot 私聊（`体检该 Bot 规则`）。** 扫描 `~/.mirasim/chat/assistants.json` 中该 Bot 的 `job` 与 `rules` 常驻设定、该 Bot 活记忆（`~/.mirasim/chat/assistant-memory/<botId>.md`）、用户全局规则及受保护文件。
-- **Mira Bot 私聊、群聊、大厅或未绑定（`体检公共规则`）。** 扫描 `~/.mirasim` 公共规则、`matrix.md` 活记忆、用户全局 AI 规则与自定义规则，并列出体积 Top 5 活记忆供优先瘦身。
+- **和「规矩体检」的分工。** 规矩体检按固定规则判定有没有问题（超长、失效助手、过期、断链）；这里只给可选的瘦身建议，不判超长、不排体积，没有值得改的就返回 0 条。
+
+- **工作会话（`本项目规则瘦身建议`）。** 扫描当前工作区 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`.cursorrules`、`.windsurfrules`、`.github/copilot-instructions.md`、`.gemini/AGENTS.md`、`.gemini/rules/*.md`、`.cursor/rules/*.md|*.mdc`、可选项目规则包、用户全局规则及自定义/受保护规则文件。
+- **非 Mira Bot 私聊（`该 Bot 规则瘦身建议`）。** 扫描 `~/.mirasim/chat/assistants.json` 中该 Bot 的 `job` 与 `rules` 常驻设定、该 Bot 活记忆（`~/.mirasim/chat/assistant-memory/<botId>.md`）、用户全局规则及受保护文件。
+- **Mira Bot 私聊、群聊、大厅或未绑定（`公共规则瘦身建议`）。** 扫描 `~/.mirasim` 公共规则、`matrix.md` 活记忆、用户全局 AI 规则与自定义规则。
 - **噪音过滤与代码级受保护护栏。** 自动跳过 `.bak*`、`.archive.md`、`_archive*` 和日期核对单；`protectedFiles` 在 `src/prompts.mjs` 与 `pro.mira/functions.js` 双重代码层拦截，绝不归入「建议删」。
 
 ## 安装与本机助手启停
@@ -203,7 +205,7 @@ tail -f "${XDG_DATA_HOME:-$HOME/.local/share}/poteto-advisor/helper.log"
 
 - `POTETO_ADVISOR_DATA`：覆盖本机助手数据、配置与日志目录。
 - `POTETO_ADVISOR_STRATEGY_DIR`：覆盖外置 `.md` 策略目录（默认 `~/.mirasim/poteto-advisor/strategies`）。
-- `POTETO_ADVISOR_EXTRA_AUDIT_PATHS`：额外纳入只读体检的规则文件或目录（多个路径可用逗号或系统路径分隔符分隔）。
+- `POTETO_ADVISOR_EXTRA_AUDIT_PATHS`：额外纳入瘦身建议的规则文件或目录（多个路径可用逗号或系统路径分隔符分隔）。
 - `POTETO_ADVISOR_PROTECTED_FILES`：永久受保护的规则文件列表，代码级护栏禁止将其归入「建议删」。
 - `POTETO_ADVISOR_PROJECT_RULE_PACKS_DIR`：可选的按项目名匹配的规则子目录根路径。
 - `MIRASIM_HOME`：覆盖默认的 `~/.mirasim` 目录。
@@ -221,7 +223,7 @@ tail -f "${XDG_DATA_HOME:-$HOME/.local/share}/poteto-advisor/helper.log"
 5. **如何新增自己的提问风格策略？**
    点「下次使用」里的策略下拉 → **打开策略目录**，把任意 `.md` 策略文件放进去（或直接编辑已有模板），无需重启助手，下次点击按钮即刻生效。
 6. **在桌面端之外，Mira Web 和手机端能用吗？**
-   在手机浏览器里，从 Mira Web 已开放的工作会话插件入口打开面板。点「?」会打开底部说明抽屉。使用共享插件存储的手机入口可通过在线主机切换对话、策略、模型、额度及思考深度，并后台直跑或只读体检。逐条勾选在底部抽屉里。主机离线时自动回到当前工作会话，可复制或在支持时原生回填。上下文选择需要同版本主机助手。
+   在手机浏览器里，从 Mira Web 已开放的工作会话插件入口打开面板。点「?」会打开底部说明抽屉。使用共享插件存储的手机入口可通过在线主机切换对话、策略、模型、额度及思考深度，并后台直跑或查看规则瘦身建议。逐条勾选在底部抽屉里。主机离线时自动回到当前工作会话，可复制或在支持时原生回填。上下文选择需要同版本主机助手。
 
 ## 本地验证与目录说明
 
@@ -245,7 +247,7 @@ $tmp = Join-Path $env:TEMP ("poteto-test-" + [guid]::NewGuid().ToString("N")); N
 - `skills/poteto-advisor/SKILL.md`：随包附带的跨平台（macOS / Windows / Linux）上手问答与本机助手代装技能。
 - `src/prompts.mjs`：公共提示词内核、内置兜底策略与代码级安全护栏。
 - `strategies/`：随包附带的通用 `.md` 种子策略模板（`土豆姐（默认）.md`、`简洁工程风.md`）。
-- `helper/`：本机助手主循环与单实例 PID 管理（`advisor-helper.mjs`）、用户配置解析（`config.mjs`）、Mira WebSocket 通道（`host.mjs`）、活跃窗口与模型继承读取（`context-reader.mjs`）、受保护输入框桥接（`composer.mjs`）、动态体检采集（`audit-context.mjs`）、外置策略热加载（`strategy-loader.mjs`）、WS 模型直跑调度（`model-runner.mjs`）及 macOS/Windows/Linux 登录自启安装脚本（`install.mjs`）。
+- `helper/`：本机助手主循环与单实例 PID 管理（`advisor-helper.mjs`）、用户配置解析（`config.mjs`）、Mira WebSocket 通道（`host.mjs`）、活跃窗口与模型继承读取（`context-reader.mjs`）、受保护输入框桥接（`composer.mjs`）、规则采集（`audit-context.mjs`）、外置策略热加载（`strategy-loader.mjs`）、WS 模型直跑调度（`model-runner.mjs`）及 macOS/Windows/Linux 登录自启安装脚本（`install.mjs`）。
 - `scripts/` 与 `test/`：结构与防泄露验证门禁（`scripts/check.mjs`）、清单同步脚本（`scripts/sync-manifest.mjs`）与隔离单元测试套件（`test/unit.test.mjs`）。
 
 ## 开源协议与署名

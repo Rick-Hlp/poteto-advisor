@@ -190,7 +190,7 @@
   const MAX_CONTEXT_LIMIT = 50;
   const CONTEXT_LIMIT_WARN_THRESHOLD = 20;
   const MAX_REMEMBERED_CTX_TARGETS = 100;
-  const STATUS_TOOLTIP = '提问参谋与草稿改写（只回填不发送）：诊断卡点、改写提问、只读体检规则';
+  const STATUS_TOOLTIP = '提问参谋与草稿改写（只回填不发送）：诊断卡点、改写提问、规则瘦身建议';
   const STATUS_THROTTLE_MS = 2200;
   const VALID_MODES = ['default', 'follow', 'custom'];
   const MODE_SCOPE_HINTS = {
@@ -227,7 +227,7 @@
   const ACTION_LABELS = {
     stuck: '卡壳诊断',
     polish: '草稿改写',
-    audit: '规则体检',
+    audit: '规则瘦身建议',
   };
   const KIND_LABELS = {
     dm: '私聊',
@@ -987,7 +987,7 @@
     if (b.kind === 'session') {
       const name = b.title || '当前项目';
       return {
-        btnLabel: '体检本项目规则',
+        btnLabel: '本项目规则瘦身建议',
         scopeShort: `工作会话「${name}」`,
         scopeHint: `范围：工作会话「${name}」· 零文件改动`,
       };
@@ -995,13 +995,13 @@
     if (b.kind === 'dm' && !isMiraBotBinding(b, state.activeContext)) {
       const name = b.title || '当前 Bot';
       return {
-        btnLabel: '体检该 Bot 规则',
+        btnLabel: '该 Bot 规则瘦身建议',
         scopeShort: `Bot 私聊「${name}」`,
         scopeHint: `范围：Bot 私聊「${name}」· 零文件改动`,
       };
     }
     return {
-      btnLabel: '体检公共规则',
+      btnLabel: '公共规则瘦身建议',
       scopeShort: '公共活规则',
       scopeHint: '范围：公共活规则 · 零文件改动',
     };
@@ -3109,7 +3109,7 @@
         const sdkLabels = {
           stuck: `基础模式 · 已发给「${targetTitle}」做卡壳诊断，等待结果回传…`,
           polish: `基础模式 · 已发给「${targetTitle}」改写草稿，等待结果回传…`,
-          audit: `基础模式 · 已发给「${targetTitle}」做只读规则体检，等待结果回传…`,
+          audit: `基础模式 · 已发给「${targetTitle}」看规则瘦身建议，等待结果回传…`,
         };
         const pending = {
           reqId,
@@ -3190,7 +3190,7 @@
     const labels = {
       stuck: `按「${stratLabel}」诊断 · ${targetTag} · ${modelTag}`,
       polish: `按「${stratLabel}」改写 · ${targetTag} · ${modelTag}`,
-      audit: `只读体检 · ${currentAuditMeta(b).scopeShort} · ${modelTag}`,
+      audit: `规则瘦身建议 · ${currentAuditMeta(b).scopeShort} · ${modelTag}`,
     };
 
     const pending = {
@@ -3931,20 +3931,22 @@
       </div>
     `).join('');
 
+    const rawAudit = res.unparsedText || res.markdownTable || '';
+
     el.resultArea.innerHTML = `
       <div class="res-card">
         ${renderHistoryBannerHtml()}
         ${renderMismatchBannerHtml(res, bCur)}
         ${renderReceipt(res)}
-        <div class="readonly-banner">检查范围：${esc(scopeLabel)} · 已扫描 ${filesChecked.length} 个文件 · 零文件改动</div>
+        <div class="readonly-banner">检查范围：${esc(scopeLabel)} · 已扫描 ${filesChecked.length} 个文件 · 零文件改动<br>以下都是可选建议，改不改由你定。规则有没有问题，以「规矩体检」为准。</div>
         ${filesHtml}
         <div class="diag-box">${esc(res.summary)}</div>
         ${rowsHtml
           ? `<div class="audit-cards">${rowsHtml}</div>`
-          : `<pre class="sug-text">${esc(res.markdownTable || '')}</pre>`}
-        <div class="btn-row">
-          <button id="btnCopyTable" class="btn btn-primary" type="button">复制完整对比表 (Markdown)</button>
-        </div>
+          : (rawAudit ? `<pre class="sug-text">${esc(rawAudit)}</pre>` : '')}
+        ${rowsHtml
+          ? '<div class="btn-row"><button id="btnCopyTable" class="btn btn-primary" type="button">复制完整对比表 (Markdown)</button></div>'
+          : ''}
       </div>
     `;
     const bFiles = $('btnToggleAuditFiles');

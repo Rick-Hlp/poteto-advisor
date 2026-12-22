@@ -26,11 +26,22 @@ function resolveStrategyBlock(strategy) {
 }
 
 export const RULE_AUDIT_HARD_LINE = [
-  '【规则体检只读硬红线（严禁违反）】',
+  '【规则瘦身只读硬红线（严禁违反）】',
   '1. 绝对只读：严禁创建、修改、覆盖或删除任何规则文件或活记忆文件。',
   '2. 保护不可删底线：用户声明的受保护规则文件及其底线条目绝对不得出现在「建议删」分类中，只可引用或标为「保留」。',
   '3. 只输出对比表（原文摘要 vs 分类 vs 建议改法 vs 理由），分类限定为：建议删 / 改自动检查 / 压成一句话 / 保留。',
   '4. 只审真正在生效的活上下文：严禁扫描历史一次性核对单、`.bak*` 备份文件、`.archive.md` 及 `_archive*` 归档文件。',
+].join('\n');
+
+export const RULE_SLIM_CRITERIA = [
+  '【定位】只给可选的瘦身建议，不判断规则有没有问题。是否超长、助手是否还在、是否过期、索引是否断链，由「规矩体检」按固定规则判定；这里不下这类结论，不按体积排名，也不写「超标」「违规」「必须改」。',
+  '【分类标准（逐条对照，拿不准就不列）】',
+  '1. 建议删：同一要求在本次读到的另一处已完整写明，或原文自己写明已作废。理由必须写出那一处的文件和条款；两处可能由不同助手读取时，在理由里提醒先确认。只用于能整条删掉的；只要有一项要求没被那一处覆盖，就改归「压成一句话」，写出留下的那句。',
+  '2. 改自动检查：能用脚本、测试或钩子判定对错，且原文还没有指向现成检查。理由写明检查什么、什么情况算不通过。',
+  '3. 压成一句话：只能靠文字交代，且删掉的只是举例、重复或铺垫，能明显变短。建议改法直接给出压缩后的那句话，原有的约束、数字和例外一项都不能少。',
+  '4. 保留：默认不列；只有很容易被误删、需要特别提醒时才列。',
+  '【不要列】空文件；活记忆里的 `## Done`、`## Lessons`、`## Background` 段标题（系统固定段落，空着也要留）；只是主题相近但要求不同的条目；没有提供内容或已截断而看不到的部分。',
+  '【条数】没有最低条数，最多 6 条，先列省得最多的，只能省几个字的不列。没有值得改的就返回空的 rows，并在 summary 写「没有值得瘦身的内容」，不要为了凑数找问题。',
 ].join('\n');
 
 export const RULE_FILES_HINT = '当前工作区规则文件（如 AGENTS.md、CLAUDE.md、.cursorrules、.gemini/）、当前用户 ~/.mirasim 规则与活记忆，以及用户自定义的只读规则路径';
@@ -61,18 +72,15 @@ export const SESSION_PROMPTS = {
 
 【回写要求】先调用工具 \`poteto_advisor_report_result\` 提交结构化结果（字段：action="polish", original, rewritten, changes:[string], terms:[{term,plain}], note），然后只用 1 句简短中文告诉用户「优化对比已送到右侧土豆参谋面板」即可结束。`,
 
-  audit: `【土豆参谋 · 规则体检（只读 Context Hygiene）】
+  audit: `【土豆参谋 · 规则瘦身建议（只读）】
 ${RULE_AUDIT_HARD_LINE}
 
-请只读查看当前正在生效的活规则与活记忆（范围：${RULE_FILES_HINT}），按土豆姐倒信任金字塔（第 8 条大扫除）分类体检：
-1. 建议删：代码/系统/已有检查已经守住、过时或重复冗余的规则（用户声明的受保护规则文件与核心硬底线条目严禁放入此列）。
-2. 改自动检查：可以变成语法检查、测试或脚本自动拦住的规则。
-3. 压成一句话：确实只能靠文字交代但目前太啰嗦、发胖的规则或记忆条目。
-4. 保留：不可替代的硬红线与受保护规则。
+请只读查看当前正在生效的活规则与活记忆（范围：${RULE_FILES_HINT}），按下面的标准给出瘦身建议：
+${RULE_SLIM_CRITERIA}
 
 附加范围：{selection}
 
-【回写要求】先调用工具 \`poteto_advisor_report_result\` 提交结构化结果（字段：action="audit", summary, filesChecked:[string], rows:[{file,original,category,suggestion,reason}], markdownTable），绝不修改任何规则或记忆文件，然后只用 1 句简短中文告诉用户「只读规则体检对比表已送到右侧土豆参谋面板」即可结束。`,
+【回写要求】先调用工具 \`poteto_advisor_report_result\` 提交结构化结果（字段：action="audit", summary, filesChecked:[string], rows:[{file,original,category,suggestion,reason}]；没有建议时 rows 传空数组），绝不修改任何规则或记忆文件，然后只用 1 句简短中文告诉用户「规则瘦身建议已送到右侧土豆参谋面板」即可结束。`,
 };
 
 function contextKindLabel(kind) {
@@ -192,12 +200,11 @@ export function buildDirectPrompt({
 排版要求：rewritten ${PLAIN_TEXT_OUTPUT_RULE}`,
     audit: `只输出一个合法 JSON 对象（不要多余闲聊），字段如下：
 {
-  "summary": "一句话体检结论（扫描了几个文件、几条建议、零文件修改）",
+  "summary": "一句话说明（看了几个文件、几条可选建议、零文件修改）",
   "filesChecked": ["/abs/path/1"],
   "rows": [
     {"file": "文件名", "original": "原文摘要", "category": "建议删|改自动检查|压成一句话|保留", "suggestion": "建议改法", "reason": "理由"}
-  ],
-  "markdownTable": "| 规则文件 | 原文摘要 | 分类 | 建议改法 | 理由 |\\n|---|---|---|---|---|\\n..."
+  ]
 }`,
   };
 
@@ -238,12 +245,11 @@ ${jsonRules.polish}`;
   if (auditContext && typeof auditContext === 'object') {
     const scope = auditContext.scope || 'global';
     const scopeLabel = auditContext.scopeLabel || '公共活规则';
-    const targets = Array.isArray(auditContext.targets) ? auditContext.targets : [];
-    const bloated = Array.isArray(auditContext.topBloatedMemories) ? auditContext.topBloatedMemories : [];
+    const targets = (Array.isArray(auditContext.targets) ? auditContext.targets : []).filter((t) => !(t.exists && !t.bytes));
     const protectedList = Array.isArray(auditContext.protectedFiles) ? auditContext.protectedFiles.filter(Boolean) : [];
 
     const sections = [];
-    sections.push(`【当前动态体检范围】${scopeLabel}（scope=${scope}）`);
+    sections.push(`【本次范围】${scopeLabel}（scope=${scope}）`);
 
     if (protectedList.length) {
       sections.push(
@@ -261,22 +267,15 @@ ${jsonRules.polish}`;
         `- Bot：${b.name || b.id}（id=${b.id}，agent=${b.agent || '未指定'}，model=${b.model || '未指定'}）`,
         `- 岗位/常驻指令（job）：\n${b.job || '（空）'}`,
         `- 专属规则（rules）：\n${rulesBlock}`,
-        '【本场景体检重点】重点审查该 Bot 的常驻设定（job/rules）与活记忆文件是否过长发胖、重复冗余、过时失效，或与全局规则冲突。',
+        '【本场景重点】看该 Bot 的常驻设定（job/rules）与活记忆里，有没有和全局规则重复、或可以说得更短的条目。',
       ].join('\n'));
     } else if (scope === 'session') {
       sections.push([
         `【当前工作会话目录】${auditContext.workdir || '（未识别工作目录）'}`,
-        '【本场景体检重点】重点对照当前工作区的规则文件（AGENTS.md / CLAUDE.md / .cursorrules / .gemini/ 等）与用户全局规则，找出重复搬运、互相打架、过时或可下沉为自动检查的条目。',
+        '【本场景重点】对照当前工作区的规则文件（AGENTS.md / CLAUDE.md / .cursorrules / .gemini/ 等）与用户全局规则，看有没有重复搬运、或可下沉为自动检查的条目。',
       ].join('\n'));
     } else {
-      const bloatedBlock = bloated.length
-        ? bloated.map((m, i) => `  ${i + 1}. ${m.name}（botId=${m.botId}，${formatBytesShort(m.bytes)} / ${m.lines} 行）— ${m.path}`).join('\n')
-        : '  （未检测到可统计的活记忆文件）';
-      sections.push([
-        '【最占体积的活记忆 Top 5（仅统计真正在生效的顶层 .md，已排除归档与备份）】',
-        bloatedBlock,
-        '【本场景体检重点】体检用户 ~/.mirasim 公共活规则、自定义只读规则与活记忆，并在 summary 或对比表中明确提示优先给哪几个最胖的活记忆瘦身。',
-      ].join('\n'));
+      sections.push('【本场景重点】看下方公共规则、自定义规则与 Mira Bot 活记忆之间，有没有重复、或可以说得更短的条目。');
     }
 
     const targetListLines = targets.length
@@ -286,32 +285,36 @@ ${jsonRules.polish}`;
             : '文件不存在';
           return `${i + 1}. [${t.label}] ${t.path}（${stat}）`;
         })
-      : ['（未发现可扫描的规则文件，可结合当前配置给出通用瘦身建议）'];
+      : ['（未发现可扫描的规则文件，返回空的 rows 并说明没有读到规则）'];
     sections.push(`【本次只读扫描目标清单】\n${targetListLines.join('\n')}`);
 
     const excerptBlocks = targets
       .filter((t) => t.exists && t.excerpt)
       .map((t) => `--- ${t.label} | ${t.path} (${formatBytesShort(t.bytes)}, ${t.lines} 行) ---\n${t.excerpt}`);
     if (excerptBlocks.length) {
-      sections.push(`【目标文件实时只读摘要（直接基于以下真实内容体检，无需再额外改写或编造）】\n${excerptBlocks.join('\n\n')}`);
+      sections.push(`【目标文件实时只读摘要（直接基于以下真实内容判断，无需再额外改写或编造）】\n${excerptBlocks.join('\n\n')}`);
     }
 
-    return `你是「土豆参谋 🥔」，请做一次只读的活上下文规则体检大扫除（Context Hygiene，依据土豆姐倒信任金字塔第 8 条）。
+    return `你是「土豆参谋 🥔」，请看看下面这些生效中的规则有没有可以瘦身的地方，只读，只给可选建议。
 ${RULE_AUDIT_HARD_LINE}
+
+${RULE_SLIM_CRITERIA}
 
 ${sections.join('\n\n')}
 
-严禁调用任何写入/编辑/删除工具！只读分析并给出精炼对比表（6~12 行最具价值的条目即可，不要编造不存在的文件内容；filesChecked 只填写本次实际核对的活文件路径）。
+严禁调用任何写入/编辑/删除工具！不要编造不存在的文件内容（filesChecked 只填写本次实际核对的活文件路径）。
 ${jsonRules.audit}`;
   }
 
-  return `你是「土豆参谋 🥔」，请做一次只读的规则文件体检大扫除（依据土豆姐倒信任金字塔第 8 条）。
+  return `你是「土豆参谋 🥔」，请看看生效中的规则有没有可以瘦身的地方，只读，只给可选建议。
 ${RULE_AUDIT_HARD_LINE}
+
+${RULE_SLIM_CRITERIA}
 
 请只读查看以下范围内真实存在的活规则文件：
 ${RULE_FILES_HINT}
 
-严禁调用任何写入/编辑/删除工具！只读分析并给出精炼对比表（6~12 行最具价值的条目即可，不要编造不存在的文件内容）。
+严禁调用任何写入/编辑/删除工具！不要编造不存在的文件内容。
 ${jsonRules.audit}`;
 }
 
@@ -534,7 +537,7 @@ export function sanitizeAdvisorResult(raw, { action, originalDraft, defaultFiles
     out.note = String(raw?.note || '').trim();
   } else {
     // audit
-    out.summary = String(raw?.summary || '只读体检完成，未改动任何规则文件。').trim();
+    out.summary = String(raw?.summary || '已看完，未改动任何规则文件。').trim();
     const cleanedFiles = cleanAuditFilesList(raw?.filesChecked);
     out.filesChecked = cleanedFiles.length ? cleanedFiles : cleanAuditFilesList(defaultFilesChecked);
     const rawRows = Array.isArray(raw?.rows) ? raw.rows : [];
@@ -555,7 +558,10 @@ export function sanitizeAdvisorResult(raw, { action, originalDraft, defaultFiles
       return { file, original, category, suggestion, reason };
     }).filter((r) => r.file || r.original);
     if (protectedCount) out.guardTriggered = `已自动保护 ${protectedCount} 条受保护规则不被列入建议删除`;
-    out.markdownTable = String(raw?.markdownTable || '').trim() || buildAuditMarkdown(out.rows);
+    // The copied table is always rebuilt from the guarded rows, so it cannot contradict the cards.
+    out.markdownTable = out.rows.length ? buildAuditMarkdown(out.rows) : '';
+    const unparsed = String(raw?.unparsedText || '').trim();
+    if (!out.rows.length && unparsed) out.unparsedText = unparsed;
     out.readOnly = true;
   }
 

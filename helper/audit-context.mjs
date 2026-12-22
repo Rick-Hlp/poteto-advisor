@@ -168,39 +168,6 @@ function readTargetMeta(filePath, label, role, maxExcerptChars) {
   }
 }
 
-export function collectTopBloatedMemories(memoryDir = defaultAssistantMemoryDir(), limit = 5) {
-  const cap = Math.max(0, Number(limit) || 5);
-  if (!cap || !memoryDir || !fs.existsSync(memoryDir)) return [];
-  let entries = [];
-  try {
-    entries = fs.readdirSync(memoryDir, { withFileTypes: true });
-  } catch (_) {
-    return [];
-  }
-
-  const items = [];
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
-    const fullPath = path.join(memoryDir, entry.name);
-    if (isExcludedAuditPath(fullPath)) continue;
-    try {
-      const buf = fs.readFileSync(fullPath);
-      const text = buf.toString('utf8');
-      items.push({
-        path: fullPath,
-        name: entry.name,
-        botId: entry.name.slice(0, -3),
-        bytes: buf.length,
-        lines: text ? text.split(/\r?\n/).length : 0,
-        chars: text.length,
-      });
-    } catch (_) { /* ignore unreadable file */ }
-  }
-
-  items.sort((a, b) => (b.bytes - a.bytes) || a.name.localeCompare(b.name));
-  return items.slice(0, cap);
-}
-
 function normalizeMatchToken(s) {
   return String(s || '').trim().toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '');
 }
@@ -396,7 +363,6 @@ export function collectAuditContext(activeCtx = null, options = {}) {
   let scopeLabel = '全机公共活规则';
   let bot = null;
   let workdir = '';
-  let topBloatedMemories = [];
   const extraFilesChecked = [];
 
   const globalUserTargets = options.globalTargets
@@ -468,7 +434,6 @@ export function collectAuditContext(activeCtx = null, options = {}) {
       ...customExtraTargets,
       { path: matrixMemoryPath, role: 'matrix-memory', label: 'Mira Bot 活记忆' },
     );
-    topBloatedMemories = collectTopBloatedMemories(memoryDir, 5);
   }
 
   const seenTargetPaths = new Set();
@@ -492,7 +457,6 @@ export function collectAuditContext(activeCtx = null, options = {}) {
     workdir,
     targets,
     filesChecked,
-    topBloatedMemories,
     protectedFiles,
   };
 }

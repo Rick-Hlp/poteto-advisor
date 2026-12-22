@@ -17,7 +17,7 @@ const AGENT_META = [
 const ACTION_TITLES = {
   stuck: '卡壳诊断',
   polish: '草稿优化',
-  audit: '规则体检（只读）',
+  audit: '规则瘦身建议（只读）',
 };
 
 function formatQuotaWindow(windows) {
@@ -718,7 +718,7 @@ export function createModelRunner(host, log, contextReader = null) {
               ? { original: effectiveDraft, rewritten: rawText, changes: [`已按「${(loadedStrategy && loadedStrategy.name) || '土豆姐（默认）'}」策略改写`], note: '' }
               : { original: effectiveDraft, rewritten: '', changes: [], note: '' })
           : act === 'audit'
-            ? { summary: '只读规则体检完成（原始文本返回）', filesChecked: [], rows: [], markdownTable: rawText }
+            ? { summary: '模型没有按格式返回，下面是原文，未经受保护规则检查。', filesChecked: [], rows: [], unparsedText: rawText }
             : { diagnosis: rawText.slice(0, 260), suggestions: [{ label: '建议追问', text: rawText, why: '参谋直跑返回内容' }] }
       );
 
@@ -769,7 +769,6 @@ export function createModelRunner(host, log, contextReader = null) {
           ? {
               auditScope: auditContext.scope,
               auditScopeLabel: auditContext.scopeLabel,
-              topBloatedMemories: auditContext.topBloatedMemories,
             }
           : {}),
       };

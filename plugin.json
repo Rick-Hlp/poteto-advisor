@@ -1,7 +1,7 @@
 {
   "name": "poteto-advisor",
   "version": "0.7.6",
-  "description": "Diagnose stuck conversations, rewrite drafts, and audit rules read-only in Mira. Fill the composer without sending. An optional macOS, Windows or Linux helper starts at login. Web and phone can use the online host to pick conversations, strategies, models, and context: recent N, all, selected messages, or draft only. Phone uses a touch-friendly layout and falls back to Work Session basics when the host goes offline.",
+  "description": "Diagnose stuck conversations, rewrite drafts, and get read-only rule trimming suggestions in Mira. Fill the composer without sending. An optional macOS, Windows or Linux helper starts at login. Web and phone can use the online host to pick conversations, strategies, models, and context: recent N, all, selected messages, or draft only. Phone uses a touch-friendly layout and falls back to Work Session basics when the host goes offline.",
   "homepage": "https://github.com/Rick-Hlp/poteto-advisor",
   "repository": "https://github.com/Rick-Hlp/poteto-advisor",
   "author": {
@@ -24,14 +24,14 @@
       "apiVersion": 1,
       "displayName": "Poteto Advisor",
       "displayNameZh": "土豆参谋",
-      "descriptionZh": "在 Mira 右栏诊断对话卡点、润色草稿、只读体检规则，回填由你确认发送。可选本机助手支持 macOS、Windows、Linux 登录自启。手机竖屏用底部抽屉，和网页一样可借在线主机按分类选对话、切策略和模型，并指定最近 N 条、全部、逐条勾选或仅草稿。主机离线时，手机自动回到当前工作会话的基础模式。",
+      "descriptionZh": "在 Mira 右栏诊断对话卡点、润色草稿、给出规则瘦身建议，回填由你确认发送。可选本机助手支持 macOS、Windows、Linux 登录自启。手机竖屏用底部抽屉，和网页一样可借在线主机按分类选对话、切策略和模型，并指定最近 N 条、全部、逐条勾选或仅草稿。主机离线时，手机自动回到当前工作会话的基础模式。",
       "icon": "pro.mira/assets/icon.png",
       "cover": "pro.mira/assets/cover.png",
       "screenshots": [
         {
           "src": "pro.mira/assets/cover.png",
-          "caption": "Poteto Advisor in the Mira right rail. Diagnose blockers, rewrite drafts, and audit active rules read-only.",
-          "captionZh": "土豆参谋在 Mira 右栏帮你诊断卡点、改写草稿、只读体检规则。右侧为草稿改写示例。"
+          "caption": "Poteto Advisor in the Mira right rail. Diagnose blockers, rewrite drafts, and get read-only rule trimming suggestions.",
+          "captionZh": "土豆参谋在 Mira 右栏帮你诊断卡点、改写草稿、给出规则瘦身建议。右侧为草稿改写示例。"
         },
         {
           "src": "pro.mira/assets/shot-1-guide.png",
@@ -50,8 +50,8 @@
         },
         {
           "src": "pro.mira/assets/shot-4-tuning.png",
-          "caption": "Switch strategies and models. Review read-only audit suggestions for active project, bot, or shared rules.",
-          "captionZh": "按需切换外置策略、模型、额度和思考深度。只读体检随对话切换项目、Bot 或公共规则范围，给出分类建议。"
+          "caption": "Switch strategies and models. Review optional trimming suggestions for active project, bot, or shared rules.",
+          "captionZh": "按需切换外置策略、模型、额度和思考深度。规则瘦身建议随对话切换项目、Bot 或公共规则范围，只读、可选。"
         }
       ],
       "permissions": [
@@ -91,9 +91,9 @@
               },
               {
                 "id": "audit",
-                "title": "Read-only rule audit",
-                "titleZh": "只读规则体检",
-                "prompt": "【土豆参谋 · 规则体检（只读 Context Hygiene）】\n【规则体检只读硬红线（严禁违反）】\n1. 绝对只读：严禁创建、修改、覆盖或删除任何规则文件或活记忆文件。\n2. 保护不可删底线：用户声明的受保护规则文件及其底线条目绝对不得出现在「建议删」分类中，只可引用或标为「保留」。\n3. 只输出对比表（原文摘要 vs 分类 vs 建议改法 vs 理由），分类限定为：建议删 / 改自动检查 / 压成一句话 / 保留。\n4. 只审真正在生效的活上下文：严禁扫描历史一次性核对单、`.bak*` 备份文件、`.archive.md` 及 `_archive*` 归档文件。\n\n请只读查看当前正在生效的活规则与活记忆（范围：当前工作区规则文件（如 AGENTS.md、CLAUDE.md、.cursorrules、.gemini/）、当前用户 ~/.mirasim 规则与活记忆，以及用户自定义的只读规则路径），按土豆姐倒信任金字塔（第 8 条大扫除）分类体检：\n1. 建议删：代码/系统/已有检查已经守住、过时或重复冗余的规则（用户声明的受保护规则文件与核心硬底线条目严禁放入此列）。\n2. 改自动检查：可以变成语法检查、测试或脚本自动拦住的规则。\n3. 压成一句话：确实只能靠文字交代但目前太啰嗦、发胖的规则或记忆条目。\n4. 保留：不可替代的硬红线与受保护规则。\n\n附加范围：{selection}\n\n【回写要求】先调用工具 `poteto_advisor_report_result` 提交结构化结果（字段：action=\"audit\", summary, filesChecked:[string], rows:[{file,original,category,suggestion,reason}], markdownTable），绝不修改任何规则或记忆文件，然后只用 1 句简短中文告诉用户「只读规则体检对比表已送到右侧土豆参谋面板」即可结束。"
+                "title": "Rule trimming suggestions",
+                "titleZh": "规则瘦身建议",
+                "prompt": "【土豆参谋 · 规则瘦身建议（只读）】\n【规则瘦身只读硬红线（严禁违反）】\n1. 绝对只读：严禁创建、修改、覆盖或删除任何规则文件或活记忆文件。\n2. 保护不可删底线：用户声明的受保护规则文件及其底线条目绝对不得出现在「建议删」分类中，只可引用或标为「保留」。\n3. 只输出对比表（原文摘要 vs 分类 vs 建议改法 vs 理由），分类限定为：建议删 / 改自动检查 / 压成一句话 / 保留。\n4. 只审真正在生效的活上下文：严禁扫描历史一次性核对单、`.bak*` 备份文件、`.archive.md` 及 `_archive*` 归档文件。\n\n请只读查看当前正在生效的活规则与活记忆（范围：当前工作区规则文件（如 AGENTS.md、CLAUDE.md、.cursorrules、.gemini/）、当前用户 ~/.mirasim 规则与活记忆，以及用户自定义的只读规则路径），按下面的标准给出瘦身建议：\n【定位】只给可选的瘦身建议，不判断规则有没有问题。是否超长、助手是否还在、是否过期、索引是否断链，由「规矩体检」按固定规则判定；这里不下这类结论，不按体积排名，也不写「超标」「违规」「必须改」。\n【分类标准（逐条对照，拿不准就不列）】\n1. 建议删：同一要求在本次读到的另一处已完整写明，或原文自己写明已作废。理由必须写出那一处的文件和条款；两处可能由不同助手读取时，在理由里提醒先确认。只用于能整条删掉的；只要有一项要求没被那一处覆盖，就改归「压成一句话」，写出留下的那句。\n2. 改自动检查：能用脚本、测试或钩子判定对错，且原文还没有指向现成检查。理由写明检查什么、什么情况算不通过。\n3. 压成一句话：只能靠文字交代，且删掉的只是举例、重复或铺垫，能明显变短。建议改法直接给出压缩后的那句话，原有的约束、数字和例外一项都不能少。\n4. 保留：默认不列；只有很容易被误删、需要特别提醒时才列。\n【不要列】空文件；活记忆里的 `## Done`、`## Lessons`、`## Background` 段标题（系统固定段落，空着也要留）；只是主题相近但要求不同的条目；没有提供内容或已截断而看不到的部分。\n【条数】没有最低条数，最多 6 条，先列省得最多的，只能省几个字的不列。没有值得改的就返回空的 rows，并在 summary 写「没有值得瘦身的内容」，不要为了凑数找问题。\n\n附加范围：{selection}\n\n【回写要求】先调用工具 `poteto_advisor_report_result` 提交结构化结果（字段：action=\"audit\", summary, filesChecked:[string], rows:[{file,original,category,suggestion,reason}]；没有建议时 rows 传空数组），绝不修改任何规则或记忆文件，然后只用 1 句简短中文告诉用户「规则瘦身建议已送到右侧土豆参谋面板」即可结束。"
               }
             ]
           }
@@ -102,7 +102,7 @@
           {
             "name": "report_result",
             "fn": "reportResult",
-            "description": "Deliver structured Poteto Advisor output (stuck diagnosis, draft rewrite diff, or read-only rule audit table) back to the right-rail Poteto Advisor panel.",
+            "description": "Deliver structured Poteto Advisor output (stuck diagnosis, draft rewrite diff, or optional rule trimming suggestions) back to the right-rail Poteto Advisor panel.",
             "input": {
               "type": "object",
               "properties": {
@@ -210,9 +210,6 @@
                       }
                     }
                   }
-                },
-                "markdownTable": {
-                  "type": "string"
                 },
                 "auditScopeLabel": {
                   "type": "string"

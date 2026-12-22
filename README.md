@@ -13,7 +13,7 @@ Open Poteto Advisor from Right Rail › Apps › Plugin Pages. Basic mode works 
 - [Getting started and setup](pro.mira/assets/shot-1-guide.png) · Open the ? guide and choose your OS in the installation help.
 - [Desktop, web, and phone](pro.mira/assets/shot-2-relay.png) · Web and phone can relay through the online host. Phone uses touch-friendly bottom drawers and falls back to the current Work Session when the host goes offline, with copy and native fill where available.
 - [Conversations and context](pro.mira/assets/shot-3-context.png) · On web or phone, browse bot DMs, groups, Work Sessions, or the lobby. Choose recent N, all, individual messages, or draft only.
-- [Strategies, models, and read-only audit](pro.mira/assets/shot-4-tuning.png) · Switch external strategies, model, quota, and reasoning depth. Review categorized suggestions for active project, bot, or shared rules.
+- [Strategies, models, and rule trimming](pro.mira/assets/shot-4-tuning.png) · Switch external strategies, model, quota, and reasoning depth. Review categorized suggestions for active project, bot, or shared rules.
 
 Screenshots show the current panel with synthetic demo data.
 
@@ -50,8 +50,8 @@ You can get started from text alone without relying on screenshots (works on mac
    - Type or paste your rough draft (for example, "keep fixing that error from earlier"). Use **清空此处** to clear only the panel box without touching the main composer, or **从主框读取** to pull the main composer on demand.
    - Click **帮我改这句话**. Results open in a full-width stacked view with clean plain-text output (no raw Markdown symbols) above the clamped original draft. At `≥ 520 px` panel width (within a `2.5x` length ratio), a **左右对比 / 单列阅读** side-by-side toggle appears; rewrite rationale stays collapsed under **查看改动理由**.
    - Click the sticky **回填到当前会话（不发送）** button to replace your composer text, review it, and press Enter yourself. Click **撤销回原稿** to restore the exact prior text (if you edited the composer after replacing, a conflict card lets you keep your edits, copy the original, or confirm overwrite).
-3. **Workflow C — Auditing bloated rule files ("体检规则 · 只读")**
-   - The button label and scan scope adapt automatically: Work Session (`体检本项目规则`), Bot DM excluding Mira Bot (`体检该 Bot 规则`), or Mira Bot DM / Group / General (`体检公共规则`).
+3. **Workflow C — Trimming bloated rule files ("规则瘦身建议 · 只读")**
+   - The button label and scan scope adapt automatically: Work Session (`本项目规则瘦身建议`), Bot DM excluding Mira Bot (`该 Bot 规则瘦身建议`), or Mira Bot DM / Group / General (`公共规则瘦身建议`).
    - Click to run a strictly read-only scan of live rule and memory files (excluding `.bak*` backups, archives, and dated checklists). Results are grouped into four categories (`建议删` remove, `改自动检查` automate, `压成一句话` compress, `保留` keep) alongside an expandable **已检查文件清单** (scanned files list).
    - Click **复制完整对比表 (Markdown)** to save or share the table. Zero files are ever modified, and configured protected files are blocked in code from deletion.
 4. **Workflow D — Switching external `.md` strategies and models (helper mode)**
@@ -63,7 +63,7 @@ You can get started from text alone without relying on screenshots (works on mac
 | Capability | Basic mode (zero setup, Desktop & Web) | Enhanced mode (optional local helper, Desktop) |
 |---|---|---|
 | Works immediately after market install | Yes (open beside any Work Session) | Yes (ask an agent via bundled skill or run one line) |
-| Stuck diagnosis, draft polish, read-only audit | Yes (via Mira native session channel) | Yes (direct run with any installed agent/model) |
+| Stuck diagnosis, draft polish, rule trimming suggestions | Yes (via Mira native session channel) | Yes (direct run with any installed agent/model) |
 | Manual draft box & truthful one-click copy | Yes | Yes |
 | Live composer mirroring, one-click replace & undo | Copy and paste manually | Yes (React-synced `setValue` + conflict-safe undo) |
 | Bot DMs, Group Chats, General, channel windows | Work Sessions only | Yes (automatic window binding + cross-session guards) |
@@ -104,11 +104,13 @@ You can get started from text alone without relying on screenshots (works on mac
 - **Clean plain-text output.** Both prompts and output sanitizers strip raw Markdown syntax (`###`, `**`, `- [ ]`) into clean plain text while preserving real shell commands, file paths, and fenced code blocks.
 - **Truthful copy fallback.** When clipboard access is blocked, an auto-selected read-only manual copy box opens (`Cmd+C` on macOS, `Ctrl+C` on Windows and Linux). On touchscreens, touch and hold to select text in the read-only box.
 
-### 3. Dynamic read-only rule audit
+### 3. Rule trimming suggestions
 
-- **Work Session (`体检本项目规则`).** Auto-discovers `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`, `.gemini/AGENTS.md`, `.gemini/rules/*.md`, `.cursor/rules/*.md|*.mdc`, optional project rule packs, user global rules, and configured extra/protected files.
-- **Bot DM excluding Mira Bot (`体检该 Bot 规则`).** Scans that Bot's `job` and `rules` in `~/.mirasim/chat/assistants.json`, its live memory under `~/.mirasim/chat/assistant-memory/<botId>.md`, user global rules, and protected files.
-- **Mira Bot DM, Group Chat, General, or unbound (`体检公共规则`).** Scans `~/.mirasim` rules, `matrix.md`, user global AI rules, and configured extra/protected files, and reports the top 5 largest live Bot memory files.
+- **How it differs from Rules Checkup (规矩体检).** Rules Checkup decides by fixed rules whether something is wrong (over limit, missing assistants, expired lines, broken links). This feature only offers optional trimming suggestions: it does not judge length or rank files by size, and returns zero rows when nothing is worth changing.
+
+- **Work Session (`本项目规则瘦身建议`).** Auto-discovers `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`, `.gemini/AGENTS.md`, `.gemini/rules/*.md`, `.cursor/rules/*.md|*.mdc`, optional project rule packs, user global rules, and configured extra/protected files.
+- **Bot DM excluding Mira Bot (`该 Bot 规则瘦身建议`).** Scans that Bot's `job` and `rules` in `~/.mirasim/chat/assistants.json`, its live memory under `~/.mirasim/chat/assistant-memory/<botId>.md`, user global rules, and protected files.
+- **Mira Bot DM, Group Chat, General, or unbound (`公共规则瘦身建议`).** Scans `~/.mirasim` rules, `matrix.md`, user global AI rules, and configured extra/protected files.
 - **Noise exclusion & code-level protection.** Ignores `.bak*`, `.archive.md`, `_archive*`, and dated checklists; `protectedFiles` are guarded in both `src/prompts.mjs` and `pro.mira/functions.js` so they can never be classified for deletion.
 
 ## Installation and Local Helper

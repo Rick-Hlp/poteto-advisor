@@ -10,7 +10,7 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const manifest = {
   name: 'poteto-advisor',
   version: '0.7.6',
-  description: 'Diagnose stuck conversations, rewrite drafts, and audit rules read-only in Mira. Fill the composer without sending. An optional macOS, Windows or Linux helper starts at login. Web and phone can use the online host to pick conversations, strategies, models, and context: recent N, all, selected messages, or draft only. Phone uses a touch-friendly layout and falls back to Work Session basics when the host goes offline.',
+  description: 'Diagnose stuck conversations, rewrite drafts, and get read-only rule trimming suggestions in Mira. Fill the composer without sending. An optional macOS, Windows or Linux helper starts at login. Web and phone can use the online host to pick conversations, strategies, models, and context: recent N, all, selected messages, or draft only. Phone uses a touch-friendly layout and falls back to Work Session basics when the host goes offline.',
   homepage: 'https://github.com/Rick-Hlp/poteto-advisor',
   repository: 'https://github.com/Rick-Hlp/poteto-advisor',
   author: { name: 'Rick' },
@@ -21,14 +21,14 @@ const manifest = {
       apiVersion: 1,
       displayName: 'Poteto Advisor',
       displayNameZh: '土豆参谋',
-      descriptionZh: '在 Mira 右栏诊断对话卡点、润色草稿、只读体检规则，回填由你确认发送。可选本机助手支持 macOS、Windows、Linux 登录自启。手机竖屏用底部抽屉，和网页一样可借在线主机按分类选对话、切策略和模型，并指定最近 N 条、全部、逐条勾选或仅草稿。主机离线时，手机自动回到当前工作会话的基础模式。',
+      descriptionZh: '在 Mira 右栏诊断对话卡点、润色草稿、给出规则瘦身建议，回填由你确认发送。可选本机助手支持 macOS、Windows、Linux 登录自启。手机竖屏用底部抽屉，和网页一样可借在线主机按分类选对话、切策略和模型，并指定最近 N 条、全部、逐条勾选或仅草稿。主机离线时，手机自动回到当前工作会话的基础模式。',
       icon: 'pro.mira/assets/icon.png',
       cover: 'pro.mira/assets/cover.png',
       screenshots: [
         {
           src: 'pro.mira/assets/cover.png',
-          caption: 'Poteto Advisor in the Mira right rail. Diagnose blockers, rewrite drafts, and audit active rules read-only.',
-          captionZh: '土豆参谋在 Mira 右栏帮你诊断卡点、改写草稿、只读体检规则。右侧为草稿改写示例。',
+          caption: 'Poteto Advisor in the Mira right rail. Diagnose blockers, rewrite drafts, and get read-only rule trimming suggestions.',
+          captionZh: '土豆参谋在 Mira 右栏帮你诊断卡点、改写草稿、给出规则瘦身建议。右侧为草稿改写示例。',
         },
         {
           src: 'pro.mira/assets/shot-1-guide.png',
@@ -47,8 +47,8 @@ const manifest = {
         },
         {
           src: 'pro.mira/assets/shot-4-tuning.png',
-          caption: 'Switch strategies and models. Review read-only audit suggestions for active project, bot, or shared rules.',
-          captionZh: '按需切换外置策略、模型、额度和思考深度。只读体检随对话切换项目、Bot 或公共规则范围，给出分类建议。',
+          caption: 'Switch strategies and models. Review optional trimming suggestions for active project, bot, or shared rules.',
+          captionZh: '按需切换外置策略、模型、额度和思考深度。规则瘦身建议随对话切换项目、Bot 或公共规则范围，只读、可选。',
         },
       ],
       permissions: ['session:read', 'session:prompt'],
@@ -81,8 +81,8 @@ const manifest = {
               },
               {
                 id: 'audit',
-                title: 'Read-only rule audit',
-                titleZh: '只读规则体检',
+                title: 'Rule trimming suggestions',
+                titleZh: '规则瘦身建议',
                 prompt: SESSION_PROMPTS.audit,
               },
             ],
@@ -92,7 +92,7 @@ const manifest = {
           {
             name: 'report_result',
             fn: 'reportResult',
-            description: 'Deliver structured Poteto Advisor output (stuck diagnosis, draft rewrite diff, or read-only rule audit table) back to the right-rail Poteto Advisor panel.',
+            description: 'Deliver structured Poteto Advisor output (stuck diagnosis, draft rewrite diff, or optional rule trimming suggestions) back to the right-rail Poteto Advisor panel.',
             input: {
               type: 'object',
               properties: {
@@ -135,7 +135,6 @@ const manifest = {
                     },
                   },
                 },
-                markdownTable: { type: 'string' },
                 auditScopeLabel: { type: 'string' },
               },
               required: ['action'],

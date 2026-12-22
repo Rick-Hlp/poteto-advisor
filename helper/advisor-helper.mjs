@@ -16,7 +16,7 @@ import { createModelRunner } from './model-runner.mjs';
 import { listStrategies, openStrategyDir, strategyListSignature } from './strategy-loader.mjs';
 
 export const VERSION = '0.7.6';
-export const HOST_STATUS_LINE = '提问参谋与草稿改写（只回填不发送）：诊断卡点、改写提问、只读体检规则';
+export const HOST_STATUS_LINE = '提问参谋与草稿改写（只回填不发送）：诊断卡点、改写提问、规则瘦身建议';
 export { dataDir };
 const APP_ID = 'advisor';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

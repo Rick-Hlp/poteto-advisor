@@ -14,7 +14,7 @@ A Mira right-rail prompt advisor and draft editor (`rick-hlp.poteto-advisor@mira
 3. Three core actions:
    - **我现在该问什么** (Stuck diagnosis): identifies the blocker from recent context, explains 2–4 key domain terms in plain words, and proposes 1–2 direct follow-up questions.
    - **帮我改这句话** (Draft polish): rewrites a rough draft while keeping user intent, shows before/after comparison, and supports one-click replace + conflict-safe undo.
-   - **体检规则** (Read-only rule audit): scans active workspace, Bot, or global `~/.mirasim` rule files strictly read-only and outputs a four-category cleanup table.
+   - **规则瘦身建议** (Rule trimming suggestions): reads active workspace, Bot, or global `~/.mirasim` rule files strictly read-only and offers optional suggestions in four categories. An empty result is normal. Whether rules are broken, over their limit, or stale is decided by the separate Rules Checkup plugin (规矩体检).
 
 Two modes:
 - **Basic mode (zero setup, Desktop, Web & phone-sized touch panels):** works immediately beside any Work Session using Mira's native session channel and one-click copy or native fill where available. Touch and hold to select text if clipboard access is blocked.

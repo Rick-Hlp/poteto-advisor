@@ -63,6 +63,9 @@ function stripLeadingSuggestionPrefix(raw) {
 export async function reportResult(args, ctx) {
   const a = args && typeof args === 'object' ? args : {};
   const action = ['stuck', 'polish', 'audit'].includes(a.action) ? a.action : 'stuck';
+  if (action === 'audit' && !Array.isArray(a.rows)) {
+    return { ok: false, error: 'rows must be an array; pass [] when there is nothing to suggest' };
+  }
   const payload = {
     id: 'res-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
     action,
@@ -100,7 +103,7 @@ export async function reportResult(args, ctx) {
       : [];
     payload.note = String(a.note || '').trim();
   } else {
-    payload.summary = String(a.summary || '只读体检完成，未改动任何规则文件。').trim();
+    payload.summary = String(a.summary || '已看完，未改动任何规则文件。').trim();
     payload.filesChecked = Array.isArray(a.filesChecked) ? a.filesChecked.map((x) => String(x || '').trim()).filter(Boolean) : [];
     let storedProtected = [];
     try {
@@ -128,19 +131,20 @@ export async function reportResult(args, ctx) {
       return { file, original, category, suggestion, reason };
     }).filter((r) => r.file || r.original);
     if (protectedCount) payload.guardTriggered = '已自动保护 ' + protectedCount + ' 条受保护规则';
-    payload.markdownTable = String(a.markdownTable || '').trim() || buildTable(payload.rows);
+    // Always rebuilt from the guarded rows, so the copied table cannot contradict the cards.
+    payload.markdownTable = payload.rows.length ? buildTable(payload.rows) : '';
     payload.readOnly = true;
   }
 
   await ctx.space.storage.set('latest.result', payload);
   try {
-    const shortMap = { stuck: '有诊断', polish: '已改写', audit: '已体检' };
+    const shortMap = { stuck: '有诊断', polish: '已改写', audit: '有建议' };
     const lineMap = {
       stuck: '卡壳诊断已送达 · 提问参谋（只回填不发送）',
       polish: '草稿改写已送达 · 对比后一键回填（不发送）',
-      audit: '只读规则体检完成 · 零文件改动',
+      audit: '规则瘦身建议已送达 · 零文件改动',
     };
-    await ctx.space.status.set('advisor', shortMap[action] || '就绪', lineMap[action] || '提问参谋与草稿改写（只回填不发送）');
+    await ctx.space.status.set('advisor', (action === 'audit' && !payload.rows.length ? '无建议' : shortMap[action]) || '就绪', lineMap[action] || '提问参谋与草稿改写（只回填不发送）');
   } catch (_) { /* status update is best effort */ }
   return { ok: true, id: payload.id, stored: 'latest.result' };
 }

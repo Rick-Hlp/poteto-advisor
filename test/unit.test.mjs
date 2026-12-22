@@ -10,6 +10,7 @@ import {
   buildDirectPrompt,
   cleanMarkdownToPlainText,
   SESSION_PROMPTS,
+  RULE_SLIM_CRITERIA,
 } from '../src/prompts.mjs';
 import { reportResult, sync } from '../pro.mira/functions.js';
 import { formatChatEvents, resolveRoomMeta, resolveInheritedModel, createContextReader, cleanSessionTitle } from '../helper/context-reader.mjs';
@@ -26,7 +27,7 @@ import {
   CHAT_FIELD_SEL,
   SESSION_INPUT_SEL,
 } from '../helper/composer.mjs';
-import { isExcludedAuditPath, collectTopBloatedMemories, collectAuditContext } from '../helper/audit-context.mjs';
+import { isExcludedAuditPath, collectAuditContext } from '../helper/audit-context.mjs';
 import {
   DEFAULT_STRATEGY_ID,
   getDefaultStrategyDir,
@@ -487,11 +488,18 @@ test('composer ordering prioritizes chat textbox for dm/group and session input 
     rows: [
       { file: '/tmp/rules/core-baseline.md', original: '不推送主分支', category: '建议删', suggestion: '移除', reason: '误判' },
     ],
+    markdownTable: '| core-baseline.md | 不推送主分支 | 建议删 |',
   }, ctx);
   assert.equal(r.ok, true);
   const stored = store.get('latest.result');
   assert.equal(stored.rows[0].category, '保留');
+  assert.match(stored.markdownTable, /\| 保留 \|/);
+  assert.doesNotMatch(stored.markdownTable, /建议删 \|/);
   assert.equal(statusSet.id, 'advisor');
+  assert.equal((await reportResult({ action: 'audit', markdownTable: '| x |' }, ctx)).ok, false);
+  assert.equal((await reportResult({ action: 'audit', rows: [] }, ctx)).ok, true);
+  assert.equal(store.get('latest.result').markdownTable, '');
+  assert.equal(statusSet.short, '无建议');
   passed++;
   console.log('PASS: reportResult stores sanitized result & protects configured protectedFiles');
 }
@@ -1173,7 +1181,7 @@ test('isExcludedAuditPath excludes checklists, backups, and archives while allow
       ],
     }));
 
-    // Create 6 live memories + noise files to verify Top 5 sorting and exclusion
+    // Live memories plus noise files that must be excluded
     fs.writeFileSync(matrixMemoryPath, 'M'.repeat(400) + '\nline2');
     fs.writeFileSync(path.join(memDir, 'etf-bot.md'), 'E'.repeat(1200) + '\nline2\nline3');
     fs.writeFileSync(path.join(memDir, 'alpha.md'), 'A'.repeat(2500));
@@ -1232,7 +1240,7 @@ test('isExcludedAuditPath excludes checklists, backups, and archives while allow
       assert.equal(ctx.filesChecked.length, 8);
     });
 
-    test('collectAuditContext handles global scope (Mira Bot DM, group, general) and top 5 bloated live memories', () => {
+    test('collectAuditContext handles global scope (Mira Bot DM, group, general)', () => {
       for (const active of [
         { kind: 'dm', assistantId: 'matrix', peerUid: 'ai-matrix', title: 'Mira Bot' },
         { kind: 'group', title: '气垫船' },
@@ -1246,18 +1254,7 @@ test('isExcludedAuditPath excludes checklists, backups, and archives while allow
           routingTablePath,
           matrixMemoryPath,
         ]);
-        assert.equal(ctx.topBloatedMemories.length, 5);
-        assert.deepEqual(
-          ctx.topBloatedMemories.map((m) => m.botId),
-          ['alpha', 'beta', 'etf-bot', 'gamma', 'matrix'],
-        );
-        assert.ok(ctx.topBloatedMemories.every((m) => !isExcludedAuditPath(m.path)));
       }
-
-      const directTop = collectTopBloatedMemories(memDir, 5);
-      assert.equal(directTop.length, 5);
-      assert.equal(directTop[0].botId, 'alpha');
-      assert.equal(directTop[0].bytes, 2500);
     });
 
     test('buildDirectPrompt renders bot-dm, session, and global audit prompts without leaking author paths', () => {
@@ -1279,8 +1276,13 @@ test('isExcludedAuditPath excludes checklists, backups, and archives while allow
       const globCtx = collectAuditContext({ kind: 'group', title: '气垫船' }, opts);
       const globPrompt = buildDirectPrompt({ action: 'audit', auditContext: globCtx });
       assert.match(globPrompt, /scope=global/);
-      assert.match(globPrompt, /Top 5/);
-      assert.match(globPrompt, /alpha\.md/);
+      assert.doesNotMatch(globPrompt, /Top 5|alpha\.md/);
+      for (const p of [dmPrompt, sessPrompt, globPrompt, buildDirectPrompt({ action: 'audit' }), SESSION_PROMPTS.audit]) {
+        assert.ok(p.includes(RULE_SLIM_CRITERIA), 'every audit prompt carries the same criteria');
+        assert.doesNotMatch(p, /6~12|markdownTable|第 8 条/);
+      }
+      const emptyCtx = { ...globCtx, targets: [{ path: '/tmp/empty/AGENTS.md', label: '空', exists: true, bytes: 0, lines: 0 }] };
+      assert.doesNotMatch(buildDirectPrompt({ action: 'audit', auditContext: emptyCtx }), /\/tmp\/empty/);
       assert.doesNotMatch(globPrompt, /huge\.archive\.md/);
       assert.doesNotMatch(globPrompt, /20261213/);
     });
@@ -1299,6 +1301,7 @@ test('isExcludedAuditPath excludes checklists, backups, and archives while allow
           rows: [
             { file: 'core-baseline.md', original: '不推送主分支', category: '建议删', suggestion: '移除', reason: '误删测试' },
           ],
+          markdownTable: '| core-baseline.md | 不推送主分支 | 建议删 | 移除 | 误删测试 |',
         },
         {
           action: 'audit',
@@ -1314,6 +1317,12 @@ test('isExcludedAuditPath excludes checklists, backups, and archives while allow
       assert.deepEqual(filtered.filesChecked, [globalAgentsPath, protectedBaselinePath]);
       assert.equal(filtered.rows[0].category, '保留');
       assert.ok(filtered.guardTriggered);
+      assert.match(filtered.markdownTable, /\| 保留 \|/);
+      assert.doesNotMatch(filtered.markdownTable, /建议删 \|/);
+
+      const none = sanitizeAdvisorResult({ action: 'audit', summary: '没有值得瘦身的内容', rows: [], markdownTable: '| 表头 |' }, { action: 'audit' });
+      assert.deepEqual([none.rows, none.markdownTable, none.unparsedText], [[], '', undefined]);
+      assert.equal(sanitizeAdvisorResult({ rows: [], unparsedText: '原文' }, { action: 'audit' }).unparsedText, '原文');
     });
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -2046,7 +2055,7 @@ await testAsync('P0-1: late polish and audit results from 甲项目 never show i
     await h.flush(40);
     assert.doesNotMatch(h.getEl('resultArea').innerHTML, /甲项目体检结论/);
     assert.equal(h.getEl('crossSessionBar').classList.contains('hidden'), false);
-    assert.match(h.getEl('crossSessionText').textContent, /规则体检/);
+    assert.match(h.getEl('crossSessionText').textContent, /规则瘦身建议/);
   } finally {
     h.dispose();
   }
@@ -2245,19 +2254,19 @@ await testAsync('P1-4: auditBtnLabel updates accurately for session, non-Mira-Bo
     context: { kind: 'session', targetId: 'codex:s1', title: 'mira-poteto-advisor', contextCount: 4 },
   });
   try {
-    assert.equal(h.getEl('auditBtnLabel').textContent, '体检本项目规则');
+    assert.equal(h.getEl('auditBtnLabel').textContent, '本项目规则瘦身建议');
 
     h.store.set('helper.context', { kind: 'dm', targetId: 'dm-etf', assistantId: 'etf-bot', peerUid: 'ai-etf-bot', title: 'ETF 观察员', contextCount: 2 });
     await h.poll();
-    assert.equal(h.getEl('auditBtnLabel').textContent, '体检该 Bot 规则');
+    assert.equal(h.getEl('auditBtnLabel').textContent, '该 Bot 规则瘦身建议');
 
     h.store.set('helper.context', { kind: 'dm', targetId: 'dm-matrix', assistantId: 'matrix', peerUid: 'ai-matrix', title: 'Mira Bot', contextCount: 5 });
     await h.poll();
-    assert.equal(h.getEl('auditBtnLabel').textContent, '体检公共规则');
+    assert.equal(h.getEl('auditBtnLabel').textContent, '公共规则瘦身建议');
 
     h.store.set('helper.context', { kind: 'group', targetId: 'g-1', title: '气垫船', contextCount: 8 });
     await h.poll();
-    assert.equal(h.getEl('auditBtnLabel').textContent, '体检公共规则');
+    assert.equal(h.getEl('auditBtnLabel').textContent, '公共规则瘦身建议');
   } finally {
     h.dispose();
   }
@@ -4080,7 +4089,7 @@ await testAsync('v0.7.2: Web Chrome UA reuses local helper engine with manual ta
     codexOpt.dispatch('click');
 
     assert.match(h.getEl('bindText').textContent, /私聊 · 官定-Codex/);
-    assert.equal(h.getEl('auditBtnLabel').textContent, '体检该 Bot 规则');
+    assert.equal(h.getEl('auditBtnLabel').textContent, '该 Bot 规则瘦身建议');
 
     // Run polish -> sends expectedBinding.targetId='dm-ai-codex' with respectEmptyDraft=true
     h.getEl('draftBox').value = '帮我看看这个报错';
