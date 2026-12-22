@@ -5,6 +5,18 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag to verify (leave empty to test the selected branch)
+        type: string
+      macos_runner:
+        description: GitHub-hosted macOS runner
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15-intel
 
 permissions:
   contents: read
@@ -20,14 +32,17 @@ jobs:
           - platform: Linux
             runner: ubuntu-latest
           - platform: macOS
-            runner: macos-latest
+            runner: ${{ inputs.macos_runner || 'macos-latest' }}
           - platform: Windows
             runner: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.release_tag || github.sha }}
           persist-credentials: false
+      - name: Record the tested revision
+        run: git rev-parse HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
