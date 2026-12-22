@@ -239,8 +239,8 @@ $tmp = Join-Path $env:TEMP ("poteto-test-" + [guid]::NewGuid().ToString("N")); N
 
 Repository structure:
 
-- `plugin.json`: Mira Agent Plugins 1.0 manifest (`extensions["pro.mira"]`, bilingual descriptions, 16:9 cover & 3 captioned bilingual screenshots, session-scoped right-rail app with 3 native prompts and `report_result` tool).
-- `pro.mira/ui/`: Right-rail panel (`panel.html`, `panel.js`, `panel.css`, standalone `mascot.png`) and `pro.mira/assets/` (icon, 16:9 cover, and 4 captioned marketplace screenshots).
+- `plugin.json`: Mira Agent Plugins 1.0 manifest (`extensions["pro.mira"]`, bilingual descriptions, five captioned bilingual images, including the 16:9 cover, session-scoped right-rail app with 3 native prompts and `report_result` tool).
+- `pro.mira/ui/`: Right-rail panel (`panel.html`, `panel.js`, `panel.css`, standalone `mascot.png`) and `pro.mira/assets/` (icon and five marketplace images, including the 16:9 cover).
 - `pro.mira/functions.js`: Sandboxed plugin functions (`reportResult`, `pull`, `put`, `sync`, `take`).
 - `skills/poteto-advisor/SKILL.md`: Bundled cross-platform (macOS / Windows / Linux) usage guide and local helper installation skill.
 - `src/prompts.mjs`: Shared prompt kernel, built-in fallback strategy, and deterministic safety guards.

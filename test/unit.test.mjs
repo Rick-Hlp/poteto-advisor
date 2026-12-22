@@ -582,7 +582,8 @@ test('plugin.json declares v0.7.6 session-scoped app with zero-config basic mode
   assert.equal(manifest.version, '0.7.6');
   assert.ok(mira.descriptionZh.length <= 240, 'descriptionZh stays within Mira 240-char cap');
   assert.equal(mira.cover, 'pro.mira/assets/cover.png');
-  assert.equal(mira.screenshots.length, 4);
+  assert.equal(mira.screenshots.length, 5);
+  assert.equal(mira.screenshots[0].src, mira.cover);
   assert.equal(app.scope, 'session');
   assert.deepEqual(app.surfaces, ['desktop', 'web', 'phone']);
   assert.deepEqual(app.prompts.map((p) => p.id), ['stuck', 'polish', 'audit']);

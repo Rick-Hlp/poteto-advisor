@@ -26,6 +26,11 @@ const manifest = {
       cover: 'pro.mira/assets/cover.png',
       screenshots: [
         {
+          src: 'pro.mira/assets/cover.png',
+          caption: 'Poteto Advisor in the Mira right rail. Diagnose blockers, rewrite drafts, and audit active rules read-only.',
+          captionZh: '土豆参谋在 Mira 右栏帮你诊断卡点、改写草稿、只读体检规则。右侧为草稿改写示例。',
+        },
+        {
           src: 'pro.mira/assets/shot-1-guide.png',
           caption: 'Open from Right Rail › Apps › Plugin Pages. The ? guide walks you through setup and optional helper auto-start on macOS, Windows and Linux.',
           captionZh: '从右栏「应用 › 插件页面」打开，点「?」看上手说明。可选本机助手支持 macOS、Windows、Linux 登录自启。',
