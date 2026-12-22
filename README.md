@@ -8,7 +8,7 @@ A right-rail prompt advisor and draft editor for Mira. It diagnoses where a conv
 
 ## Complete Text Usage Guide
 
-You can get started from text alone without relying on screenshots (works on macOS, Windows, and Mira Web).
+You can get started from text alone without relying on screenshots (works on macOS, Windows, Linux, and Mira Web).
 
 ### Step 1: Install, open, and pin to the right rail
 
@@ -20,11 +20,11 @@ You can get started from text alone without relying on screenshots (works on mac
 
 ### Step 2: Pick a mode (zero-setup Basic vs optional Local Helper)
 
-- **Basic mode (works immediately, macOS / Windows / Mira Web):**
+- **Basic mode (works immediately, macOS / Windows / Linux / Mira Web):**
   1. Open any **Work Session**, then open Poteto Advisor beside it (status badge shows **基础模式** / Basic).
   2. Paste or type your draft into the panel draft box (**输入框草稿**); for stuck diagnosis you can run directly against the active session.
   3. Click an action to run via the active session, then click **一键复制** (One-click copy), paste into your composer, and press Enter yourself.
-- **Enhanced mode (optional local helper, macOS & Windows login auto-start):**
+- **Enhanced mode (optional local helper, macOS, Windows & Linux login auto-start):**
   1. Install the optional helper once (see [Install or upgrade the local helper](#2-optional-install-or-upgrade-the-local-helper-desktop-enhanced-mode) below); the status badge turns green (**在线** / Online).
   2. Automatically tracks your active **Work Session, Bot DM, Group Chat, General room, and standalone channel window**, mirroring whatever you type in the main composer.
   3. Click **追加到草稿（不发送）** (Append without sending) for stuck suggestions, or **回填到当前会话（不发送）** (Replace without sending) for rewrites, with one-click **撤销回原稿** (Undo).
@@ -56,26 +56,26 @@ You can get started from text alone without relying on screenshots (works on mac
 | Manual draft box & truthful one-click copy | Yes | Yes |
 | Live composer mirroring, one-click replace & undo | Copy and paste manually | Yes (React-synced `setValue` + conflict-safe undo) |
 | Bot DMs, Group Chats, General, channel windows | Work Sessions only | Yes (automatic window binding + cross-session guards) |
-| Per-session context depth picker (1–50 messages) | Follows active Work Session | Yes (`1/2/5/10/20` presets + custom `1–50`) |
+| Per-session context depth picker (1–50 messages) | Follows active Work Session | Yes (recent `1/2/5/10/20/50` or custom `1–50`, all, selected messages, or draft only) |
 | Model / quota / effort drawer & global search | Uses active session model | Yes (Pinned / Follow / Custom + quota sources) |
 | Hot-reloaded external `.md` strategies | Built-in default strategy | Yes (`~/.mirasim/poteto-advisor/strategies` + custom dir) |
 | Dynamic workspace / Bot / global rule collector | Session agent reads local rules | Yes (auto-discovers rules + custom protected files) |
-| Supported OS / surface | Mira Desktop (macOS / Windows) & Mira Web | **macOS (LaunchAgent) & Windows (silent Startup VBS) auto-start**; Linux (manual run) |
+| Supported OS / surface | Mira Desktop (macOS / Windows / Linux) & Mira Web, including phone-sized touch | macOS LaunchAgent, Windows Startup VBS, Linux systemd user service or XDG Autostart |
 
 ### Using on Mira Web
 
 - **Isolated from Desktop focus & drafts:** Due to browser sandboxing, Mira Web never follows your Desktop window focus or mirrors Desktop drafts. The status pill shows **网页在线** (Web Online when the local helper is running) or **网页基础** (Web Basic, zero-config beside any Work Session).
-- **1-click room binding for context:** With the local helper online, the top bar displays the 5 most recently active rooms as quick chips; click one to bind that DM, group, or Work Session. Open the selector (**选对话**) to search or pin frequent rooms to the front with `☆`.
+- **Browse conversations by type:** Open the selector (**选对话**) to browse and search DMs, groups, Work Sessions or the lobby. On phones, quick picks are in **最近** (Recent). Wide Web panels also show quick chips at the top. Use `☆` to pin a conversation in Recent.
 - **Draft-only without picking a room:** If you only want to rewrite text without conversation history, paste directly into the draft box and run polish—the backend strictly avoids falling back to any Desktop room.
 - **Native Web fill without sending:** Replace/append actions on Web use Mira's native `fillComposer` to write into the active browser composer without touching Desktop or auto-sending.
 
 | Field | Value |
 |---|---|
 | Mira plugin ID | `rick-hlp.poteto-advisor@mira` |
-| Version | `0.7.4` |
+| Version | `0.7.5` |
 | GitHub repository | `Rick-Hlp/poteto-advisor` |
 | Entry point | Mira right rail (`Poteto Advisor` / `土豆参谋`) |
-| Supported surfaces | Desktop (macOS / Windows: Basic + auto-start Local Helper) and Web (Web Online via local helper + Work Session Basic mode) |
+| Supported surfaces | Desktop (macOS / Windows / Linux: Basic + auto-start Local Helper) and Web (Web Online via local helper + Work Session Basic mode) |
 | Declared plugin permissions | `session:read`, `session:prompt` (for zero-config Basic mode) |
 | License | MIT (methodology derived from `pstack`, Lauren Tan 2026) |
 
@@ -91,7 +91,7 @@ You can get started from text alone without relying on screenshots (works on mac
 
 - **Zero blind writes.** Every composer write verifies the active window matches the bound target (`target_mismatch`), pins Work Session tiles by `mountKey` or visible turn evidence, matches chat rooms by exact room ID, and refuses writes when a thread panel is open (`thread_ambiguous`). Any ambiguity falls back cleanly to clipboard copy.
 - **Clean plain-text output.** Both prompts and output sanitizers strip raw Markdown syntax (`###`, `**`, `- [ ]`) into clean plain text while preserving real shell commands, file paths, and fenced code blocks.
-- **Truthful copy fallback.** When clipboard access is blocked, an auto-selected read-only manual copy box opens (`Cmd+C` on macOS, `Ctrl+C` on Windows) instead of reporting false success.
+- **Truthful copy fallback.** When clipboard access is blocked, an auto-selected read-only manual copy box opens (`Cmd+C` on macOS, `Ctrl+C` on Windows and Linux). On touchscreens, touch and hold to select text in the read-only box.
 
 ### 3. Dynamic read-only rule audit
 
@@ -118,9 +118,9 @@ npm test
 
 ### 2. Optional: install or upgrade the local helper (Desktop enhanced mode)
 
-The local helper is a small loopback-only process talking exclusively to Mira's local `127.0.0.1` WebSocket; its complete source lives in `helper/`. The installer reuses Mira's bundled Node runtime with no separate Node.js installation needed.
+The local helper is a small loopback-only process talking exclusively to Mira's local `127.0.0.1` WebSocket; its complete source lives in `helper/`. The installer can reuse Mira's bundled Node runtime. Linux also accepts Node.js 22+.
 
-**Option A: Ask a Mira agent (recommended, macOS & Windows):**
+**Option A: Ask a Mira agent (recommended, macOS / Windows / Linux):**
 
 Tell any agent in Mira **"install the Poteto Advisor local helper"** (or 「帮我装土豆参谋本机助手」). The bundled skill (`skills/poteto-advisor/SKILL.md`) installs, starts, and verifies the helper for your OS.
 
@@ -138,20 +138,27 @@ H=$(find ~/.mirasim/plugins/cache -path '*poteto-advisor*/helper/install.mjs' 2>
 $h=(Get-ChildItem "$env:USERPROFILE\.mirasim\plugins\cache" -Recurse -Filter install.mjs -ErrorAction SilentlyContinue | Where-Object { $_.FullName -like '*poteto-advisor*\helper\install.mjs' } | Sort-Object LastWriteTime | Select-Object -Last 1).FullName; if ($h) { try { $env:ELECTRON_RUN_AS_NODE='1'; & "$env:LOCALAPPDATA\Programs\Mira\Mira.exe" $h | Out-Host } finally { Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue } }
 ```
 
-- **Uninstall login auto-start (keeps config and strategies):** append `--uninstall` after `$H` or `$h` in the command above and run it again.
+- **Linux Terminal (systemd user service or XDG Autostart):**
 
-*(On Linux, locate `helper/advisor-helper.mjs` inside `~/.mirasim/plugins/cache/` and run `node <path-to-advisor-helper.mjs>`.)*
+```sh
+H=$(find ~/.mirasim/plugins/cache -path '*poteto-advisor*/helper/install.mjs' 2>/dev/null | sort -V | tail -n 1)
+[ -n "$H" ] && if command -v node >/dev/null; then node "$H"; else ELECTRON_RUN_AS_NODE=1 mira "$H"; fi
+```
+
+  The script checks the runtime for Node 22+ and WebSocket support. For a custom Mira binary or AppImage, use `ELECTRON_RUN_AS_NODE=1 POTETO_ADVISOR_MIRA_BIN="$MIRA_BIN" "$MIRA_BIN" "$H"`, where `MIRA_BIN` is the executable path. Linux uses a systemd user service when available and XDG Autostart on other desktop sessions. Data and logs go to `~/.local/share/poteto-advisor` (or `$XDG_DATA_HOME/poteto-advisor`). Open Mira and check `helper.log` for `已连上 Mira` and `服务的插件`. Launch errors go to `startup.log`. To inspect the systemd service, run `systemctl --user status pro.poteto-advisor.helper.service`.
+
+- **Uninstall login auto-start (keeps config and strategies):** append `--uninstall` after the installer path in the command for your OS.
 
 **Option C: Installed from source:**
 
 ```sh
-# macOS / Windows install or upgrade with login auto-start
+# macOS / Windows / Linux install or upgrade with login auto-start
 npm run helper:install
 
 # Uninstall login item & stop helper (keeps data and strategies)
 npm run helper:uninstall
 
-# Foreground run (Linux / manual debugging)
+# Foreground run for debugging
 npm run helper
 
 # Temporarily stop / restart LaunchAgent (macOS)
@@ -163,6 +170,8 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/pro.poteto-advisor.helpe
 tail -f ~/Library/Application\ Support/poteto-advisor/helper.log
 # Windows PowerShell:
 Get-Content "$env:APPDATA\poteto-advisor\helper.log" -Wait
+# Linux:
+tail -f "${XDG_DATA_HOME:-$HOME/.local/share}/poteto-advisor/helper.log"
 ```
 
 ### 3. Optional configuration (`config.json` and environment variables)
@@ -201,7 +210,7 @@ Equivalent environment variables (override or merge with `config.json`):
 5. **How do I add custom prompting strategies?**
    Open the strategy dropdown under **下次使用** and click **打开策略目录**. Drop or edit any `.md` file inside; changes apply automatically on the next click with no restart.
 6. **Does it work on Mira Web or mobile?**
-   Mira Web supports zero-setup Basic mode beside Work Sessions (with one-click copy). Mira currently does not expose right-rail plugin pages on mobile.
+   On a phone-sized touchscreen, open the panel where Mira Web exposes the session plugin page. Tap **?** for the bottom guide drawer. A phone surface sharing plugin storage with the online host can switch conversations, strategies, models, quotas and thinking effort, and run independent analysis or read-only audits. The context drawer supports recent N, all (up to the latest 50), individual messages, and draft only. Exact selection requires an updated host helper. When the host goes offline, the panel uses the current Work Session with copy or native fill where available.
 
 ## Verification and Project Layout
 
@@ -222,10 +231,10 @@ Repository structure:
 - `plugin.json`: Mira Agent Plugins 1.0 manifest (`extensions["pro.mira"]`, bilingual descriptions, 16:9 cover & 3 captioned bilingual screenshots, session-scoped right-rail app with 3 native prompts and `report_result` tool).
 - `pro.mira/ui/`: Right-rail panel (`panel.html`, `panel.js`, `panel.css`, standalone `mascot.png`) and `pro.mira/assets/` (icon, 16:9 cover, and 3 captioned marketplace screenshots).
 - `pro.mira/functions.js`: Sandboxed plugin functions (`reportResult`, `pull`, `put`, `sync`, `take`).
-- `skills/poteto-advisor/SKILL.md`: Bundled cross-platform (macOS / Windows) usage guide and local helper installation skill.
+- `skills/poteto-advisor/SKILL.md`: Bundled cross-platform (macOS / Windows / Linux) usage guide and local helper installation skill.
 - `src/prompts.mjs`: Shared prompt kernel, built-in fallback strategy, and deterministic safety guards.
 - `strategies/`: Bundled universal `.md` seed strategy templates (`土豆姐（默认）.md`, `简洁工程风.md`).
-- `helper/`: Local helper daemon with single-instance PID management (`advisor-helper.mjs`), user config resolver (`config.mjs`), Mira WS bridge (`host.mjs`), live context reader (`context-reader.mjs`), guarded composer bridge (`composer.mjs`), dynamic audit collector (`audit-context.mjs`), strategy hot-loader (`strategy-loader.mjs`), WS model runner (`model-runner.mjs`), and macOS/Windows auto-start installer (`install.mjs`).
+- `helper/`: Local helper daemon with single-instance PID management (`advisor-helper.mjs`), user config resolver (`config.mjs`), Mira WS bridge (`host.mjs`), live context reader (`context-reader.mjs`), guarded composer bridge (`composer.mjs`), dynamic audit collector (`audit-context.mjs`), strategy hot-loader (`strategy-loader.mjs`), WS model runner (`model-runner.mjs`), and macOS/Windows/Linux login installer (`install.mjs`).
 - `scripts/` and `test/`: Verification gate (`scripts/check.mjs`), manifest generator (`scripts/sync-manifest.mjs`), and isolated unit test suite (`test/unit.test.mjs`).
 
 ## License and Attribution

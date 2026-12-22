@@ -8,7 +8,7 @@
 
 ## 完整使用教程（文字版）
 
-无需看图，照下面四步即可上手（支持 macOS、Windows 与 Mira Web）。
+无需看图，照下面四步即可上手（支持 macOS、Windows、Linux 与 Mira Web）。
 
 ### 第 1 步：安装、打开与固定到右侧栏
 
@@ -20,11 +20,11 @@
 
 ### 第 2 步：选择使用模式（零配置基础模式 vs 本机助手增强）
 
-- **基础模式（装完直接用，macOS / Windows / Mira Web 通用）**：
+- **基础模式（装完直接用，macOS / Windows / Linux / Mira Web 通用）**：
   1. 先打开任意一个 **工作会话**，再在右侧打开土豆参谋（状态灯显示「基础模式」）。
   2. 把想改的草稿粘贴或打进面板的「输入框草稿」框中（卡壳诊断可直接结合当前工作会话，不必先写草稿）。
   3. 点击操作按钮后由当前工作会话执行，结果回到右侧面板卡片，点 **一键复制** 粘回主输入框后自己按回车发送。
-- **增强模式（装可选本机助手，macOS / Windows 桌面端开机自启）**：
+- **增强模式（装可选本机助手，macOS / Windows / Linux 桌面端登录自启）**：
   1. 装好本机助手后（详见下方 [安装本机助手](#2-可选安装或升级本机助手解锁桌面增强能力)），状态灯变绿显示「在线」。
   2. 自动绑定当前活跃的 **工作会话、Bot 私聊、群聊、大厅频道与独立频道窗口**；你在主输入框打字会自动同步到右栏草稿框。
   3. 诊断结果可点 **追加到草稿（不发送）**，改写结果可点 **回填到当前会话（不发送）** 直接替换主输入框，并支持 **撤销回原稿**。
@@ -56,26 +56,26 @@
 | 手动贴草稿与一键复制（含手动复制兜底） | 是 | 是 |
 | 实时抓主输入框、一键回填与防覆盖撤销 | 需手动复制粘贴 | 是（React 同步 `setValue` + 写后回读校验） |
 | Bot 私聊、群聊、大厅与独立频道窗口 | 仅支持工作会话 | 是（自动识别切换 + 跨会话防错写） |
-| 上下文条数按会话定制（1～50 条） | 跟随当前工作会话 | 是（预设 `1/2/5/10/20` + 手输 `1～50`） |
+| 上下文条数按会话定制（1～50 条） | 跟随当前工作会话 | 是（最近 `1/2/5/10/20/50` 或手输 `1～50`、全部、自选、仅草稿） |
 | 抽屉切模型（固定/跟随/临时）、额度与思考深度 | 跟随当前工作会话模型 | 是（全目录全局搜索 + 额度来源切换） |
 | 外置 `.md` 策略热切换 | 使用内置默认策略 | 是（默认 `~/.mirasim/poteto-advisor/strategies`） |
 | 动态只读规则体检与自定义受保护规则 | 由当前会话只读检查 | 是（自动扫描工作区 / Bot / `~/.mirasim` 规则） |
-| 平台支持 | Mira Desktop（macOS / Windows）与 Mira Web | **macOS（LaunchAgent）与 Windows（启动目录无黑窗 VBS）开机自启**；Linux 手动启动 |
+| 平台支持 | Mira Desktop（macOS / Windows / Linux）、Mira Web（含手机竖屏触屏） | macOS LaunchAgent、Windows 启动目录 VBS、Linux systemd 用户服务或 XDG Autostart |
 
 ### 网页端使用说明
 
 - **默认隔离桌面焦点与草稿**：受浏览器沙盒限制，Mira Web 端不会自动跟随桌面端当前窗口或同步桌面端草稿，状态灯显示「网页在线」（本机助手已连）或「网页基础」（无助手、工作会话零配置即用）。
-- **1 键选房间带入上文**：本机助手在线时，顶栏会按最近活跃排序展示 Top-5 快捷胶囊，点一下即可绑定当前私聊 / 群聊 / 工作会话；点击「选对话」可按关键字搜索，并点 `☆` 置顶常用房间到最前。
+- **按分类选对话**：在「选对话」里切换 Bot 私聊、群聊、工作会话或大厅，并搜索当前分类。手机把快捷项收在「最近」里，宽屏网页仍可从顶栏快捷胶囊切换。点 `☆` 可在「最近」置顶。
 - **只改草稿可不选房间**：不需要带入历史上下文时，直接把草稿贴进「输入框草稿」点「帮我改这句话」即可，后端严格不回退读取桌面端房间。
 - **原生网页回填不自动发送**：在 Mira Web 端点击回填 / 追加会调用网页原生 `fillComposer` 写入当前浏览器输入框，全程绝不触碰桌面端输入框、绝不自动发送。
 
 | 项目 | 说明 |
 |---|---|
 | Mira 插件 ID | `rick-hlp.poteto-advisor@mira` |
-| 版本 | `0.7.4` |
+| 版本 | `0.7.5` |
 | GitHub 仓库 | `Rick-Hlp/poteto-advisor` |
 | 入口位置 | Mira 右侧栏（`土豆参谋` / `Poteto Advisor`） |
-| 支持端 | Desktop（macOS / Windows：基础模式 + 本机助手自启）与 Web（网页在线复用本机助手 + 工作会话零配置基础模式） |
+| 支持端 | Desktop（macOS / Windows / Linux：基础模式 + 本机助手自启）与 Web（网页在线复用本机助手 + 工作会话零配置基础模式） |
 | 声明权限 | `session:read`、`session:prompt`（用于零配置基础模式） |
 | 开源协议 | MIT（方法论衍生自 `pstack`，Lauren Tan 2026） |
 
@@ -84,14 +84,14 @@
 ### 1. 实时窗口绑定、草稿冲突保护与上下文条数控制
 
 - **跨会话隔离与手改草稿保护。** 每次请求锁定发起时的窗口快照，等待期间切到其他会话不会串台，完成后在顶部弹提醒条切回查看；在面板手改过的草稿标为 **已手改** 并持久保存，即使主框同时变化也先弹冲突条由你三选一（保留手改稿 / 查看主框内容 / 采用主框内容），绝不静默覆盖。
-- **按会话独立记忆的上下文条数。** 顶栏默认「最近 10 条」（单条截断 420 字），可按当前会话独立设为 `1～50` 条（超出 20 条会提示耗时与额度上升）；当前房间无历史消息时自动显示 **暂无上文** 并拦截空草稿诊断。
+- **按会话独立记忆的上下文条数。** 顶栏默认「最近 10 条」（单条截断 420 字），可按当前会话独立设为 `1～50` 条（超出 20 条会提示耗时与额度上升）；也可选「全部」（最多最近 50 条）、「逐条勾选」或「仅草稿」。消息列表仅在打开逐条勾选时读取，支持全选、清空和快选最近 5 条。已勾选的消息若被撤回或移出最近 50 条，需重新确认后运行。
 - **停止等待即真中止。** 本机助手直跑经 Mira WebSocket 协议下发与跟踪，点击「停止等待」会直接向宿主发送 `stop` 帧中止后台生成，并按 `clientReqId` 忽略迟到结果。
 
 ### 2. 精确落点写入与防错贴护栏
 
 - **绝不盲写首个输入框。** 每次写入主输入框均校验当前活跃窗口与目标会话/房间一致（`target_mismatch`），工作会话按分屏 `mountKey` / 可见回合证据链定位，聊天室精确匹配主楼并拒绝在打开话题回复面板时盲猜（`thread_ambiguous`）。无法证明唯一落点时自动拒绝写入并退回剪贴板复制。
 - **纯文本排版清洗。** 改写正文与建议问话在提示词层和输出层双重去除 `###`、`**`、`- [ ]` 等裸 Markdown 标记，转换为干净纯文本（保留真实命令、路径与代码块），直接发到聊天或会话框不乱码。
-- **真实复制兜底。** 自动复制失败时自动弹出已全选的只读手动复制框（macOS 提示 `Cmd+C`，Windows 提示 `Ctrl+C`），绝不谎报复制成功。
+- **真实复制兜底。** 自动复制失败时自动弹出已全选的只读手动复制框（macOS 提示 `Cmd+C`，Windows 和 Linux 提示 `Ctrl+C`）。触屏上可长按只读文字手动选取和复制。
 
 ### 3. 动态只读规则体检
 
@@ -118,9 +118,9 @@ npm test
 
 ### 2. 可选：安装或升级本机助手（解锁桌面增强能力）
 
-本机助手是仅连接本机 `127.0.0.1` Mira WebSocket 的轻量后台进程，全部源码位于插件 `helper/` 目录。安装脚本自动复用 Mira 内置 Node 运行时，无需单独安装 Node.js。
+本机助手是仅连接本机 `127.0.0.1` Mira WebSocket 的轻量后台进程，全部源码位于插件 `helper/` 目录。安装脚本可以复用 Mira 内置 Node，Linux 也可使用 Node.js 22+。
 
-**方式 A · 让 Mira 智能体代装（推荐，macOS / Windows 通用）：**
+**方式 A · 让 Mira 智能体代装（推荐，macOS / Windows / Linux 通用）：**
 
 直接对 Mira 里的智能体说「**帮我装土豆参谋本机助手**」，插件自带技能 `skills/poteto-advisor/SKILL.md` 会按你的系统自动安装、启动并检查日志。
 
@@ -138,20 +138,27 @@ H=$(find ~/.mirasim/plugins/cache -path '*poteto-advisor*/helper/install.mjs' 2>
 $h=(Get-ChildItem "$env:USERPROFILE\.mirasim\plugins\cache" -Recurse -Filter install.mjs -ErrorAction SilentlyContinue | Where-Object { $_.FullName -like '*poteto-advisor*\helper\install.mjs' } | Sort-Object LastWriteTime | Select-Object -Last 1).FullName; if ($h) { try { $env:ELECTRON_RUN_AS_NODE='1'; & "$env:LOCALAPPDATA\Programs\Mira\Mira.exe" $h | Out-Host } finally { Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue } }
 ```
 
-- **卸载本机助手开机自启（保留用户配置与策略目录）：** 在上方命令末尾的 `$H` 或 `$h` 后追加 `--uninstall` 运行即可。
+- **Linux 终端（systemd 用户服务或 XDG Autostart）：**
 
-*（Linux 商店用户可在 `~/.mirasim/plugins/cache/` 中找到 `poteto-advisor` 目录下的 `helper/advisor-helper.mjs`，用 `node <路径>` 手动启动。）*
+```sh
+H=$(find ~/.mirasim/plugins/cache -path '*poteto-advisor*/helper/install.mjs' 2>/dev/null | sort -V | tail -n 1)
+[ -n "$H" ] && if command -v node >/dev/null; then node "$H"; else ELECTRON_RUN_AS_NODE=1 mira "$H"; fi
+```
+
+  安装器会检查 Node 22+ 和 WebSocket 支持。使用自定义 Mira 可执行文件或 AppImage 时，把路径赋给 `MIRA_BIN`，运行 `ELECTRON_RUN_AS_NODE=1 POTETO_ADVISOR_MIRA_BIN="$MIRA_BIN" "$MIRA_BIN" "$H"`。有 systemd 用户管理器时启用用户服务，其余桌面会话使用 XDG 登录自启。数据目录默认为 `~/.local/share/poteto-advisor`，也可随 `XDG_DATA_HOME` 调整。打开 Mira 后检查 `helper.log` 是否出现「已连上 Mira」和「服务的插件」。启动错误写入 `startup.log`。可用 `systemctl --user status pro.poteto-advisor.helper.service` 查看 systemd 服务。
+
+- **卸载登录自启（保留配置和策略）**：在对应系统的命令中，把 `--uninstall` 加在安装脚本路径后。
 
 **方式 C · 源码用户安装与管理：**
 
 ```sh
-# macOS / Windows 安装或升级并开启开机自启
+# macOS / Windows / Linux 安装或升级并开启登录自启
 npm run helper:install
 
 # 卸载开机自启并停止后台助手（保留数据与策略目录）
 npm run helper:uninstall
 
-# 前台手动运行（Linux / 本地调试）
+# 前台运行（本地调试）
 npm run helper
 
 # macOS 临时停止 / 重启 LaunchAgent
@@ -163,6 +170,8 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/pro.poteto-advisor.helpe
 tail -f ~/Library/Application\ Support/poteto-advisor/helper.log
 # Windows PowerShell:
 Get-Content "$env:APPDATA\poteto-advisor\helper.log" -Wait
+# Linux:
+tail -f "${XDG_DATA_HOME:-$HOME/.local/share}/poteto-advisor/helper.log"
 ```
 
 ### 3. 自定义配置（`config.json` 与环境变量）
@@ -201,7 +210,7 @@ Get-Content "$env:APPDATA\poteto-advisor\helper.log" -Wait
 5. **如何新增自己的提问风格策略？**
    点「下次使用」里的策略下拉 → **打开策略目录**，把任意 `.md` 策略文件放进去（或直接编辑已有模板），无需重启助手，下次点击按钮即刻生效。
 6. **在桌面端之外，Mira Web 和手机端能用吗？**
-   Mira Web 支持零配置基础模式（工作会话旁使用 + 一键复制）；Mira 目前尚未给独立插件页面提供手机端右栏入口。
+   在手机浏览器里，从 Mira Web 已开放的工作会话插件入口打开面板。点「?」会打开底部说明抽屉。使用共享插件存储的手机入口可通过在线主机切换对话、策略、模型、额度及思考深度，并后台直跑或只读体检。逐条勾选在底部抽屉里。主机离线时自动回到当前工作会话，可复制或在支持时原生回填。上下文选择需要同版本主机助手。
 
 ## 本地验证与目录说明
 
@@ -222,10 +231,10 @@ $tmp = Join-Path $env:TEMP ("poteto-test-" + [guid]::NewGuid().ToString("N")); N
 - `plugin.json`：Mira Agent Plugins 1.0 插件清单（`extensions["pro.mira"]`、双语简介、16:9 封面与 3 张双语图注轮播截图、右侧栏应用与 `report_result` 工具定义）。
 - `pro.mira/ui/`：右侧栏页面（`panel.html`、`panel.js`、`panel.css`、独立图片 `mascot.png`）与 `pro.mira/assets/`（图标、16:9 封面图与 3 张商店说明截图）。
 - `pro.mira/functions.js`：沙盒插件函数（`reportResult`、`pull`、`put`、`sync`、`take`）。
-- `skills/poteto-advisor/SKILL.md`：随包附带的跨平台（macOS / Windows）上手问答与本机助手代装技能。
+- `skills/poteto-advisor/SKILL.md`：随包附带的跨平台（macOS / Windows / Linux）上手问答与本机助手代装技能。
 - `src/prompts.mjs`：公共提示词内核、内置兜底策略与代码级安全护栏。
 - `strategies/`：随包附带的通用 `.md` 种子策略模板（`土豆姐（默认）.md`、`简洁工程风.md`）。
-- `helper/`：本机助手主循环与单实例 PID 管理（`advisor-helper.mjs`）、用户配置解析（`config.mjs`）、Mira WebSocket 通道（`host.mjs`）、活跃窗口与模型继承读取（`context-reader.mjs`）、受保护输入框桥接（`composer.mjs`）、动态体检采集（`audit-context.mjs`）、外置策略热加载（`strategy-loader.mjs`）、WS 模型直跑调度（`model-runner.mjs`）及 macOS/Windows 开机自启安装脚本（`install.mjs`）。
+- `helper/`：本机助手主循环与单实例 PID 管理（`advisor-helper.mjs`）、用户配置解析（`config.mjs`）、Mira WebSocket 通道（`host.mjs`）、活跃窗口与模型继承读取（`context-reader.mjs`）、受保护输入框桥接（`composer.mjs`）、动态体检采集（`audit-context.mjs`）、外置策略热加载（`strategy-loader.mjs`）、WS 模型直跑调度（`model-runner.mjs`）及 macOS/Windows/Linux 登录自启安装脚本（`install.mjs`）。
 - `scripts/` 与 `test/`：结构与防泄露验证门禁（`scripts/check.mjs`）、清单同步脚本（`scripts/sync-manifest.mjs`）与隔离单元测试套件（`test/unit.test.mjs`）。
 
 ## 开源协议与署名

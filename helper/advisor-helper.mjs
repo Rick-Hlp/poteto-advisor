@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Poteto Advisor local helper (本机助手 v0.7.4).
+// Poteto Advisor local helper (本机助手 v0.7.5).
 // Bridges the sandboxed Mira right-rail panel to:
 //   1. Real-time active room/session binding, live composer draft mirroring, and model inheritance
 //   2. Composer insert / full replace (multiline-safe, NEVER sends) / exact undo
@@ -15,7 +15,7 @@ import { createComposer } from './composer.mjs';
 import { createModelRunner } from './model-runner.mjs';
 import { listStrategies, openStrategyDir, strategyListSignature } from './strategy-loader.mjs';
 
-export const VERSION = '0.7.4';
+export const VERSION = '0.7.5';
 export const HOST_STATUS_LINE = '提问参谋与草稿改写（只回填不发送）：诊断卡点、改写提问、只读体检规则';
 export { dataDir };
 const APP_ID = 'advisor';
@@ -147,8 +147,6 @@ export async function stopPreviousInstance(
 }
 
 const DATA = dataDir();
-fs.mkdirSync(DATA, { recursive: true });
-try { fs.chmodSync(DATA, 0o700); } catch (_) { /* per-user folder already */ }
 const LOG = path.join(DATA, 'helper.log');
 
 function log(...a) {
@@ -179,6 +177,9 @@ const ops = {
   async listTargets() {
     return contextReader.listAvailableTargets(runner.getCachedCatalog());
   },
+  async contextMessages(args) {
+    return contextReader.listContextMessages(args?.binding);
+  },
   async readDraft(args) {
     return composer.readDraft(args || {});
   },
@@ -205,10 +206,13 @@ const ops = {
 async function answer(pid, id, op, args) {
   const fn = ops[op];
   try {
-    if (!fn) throw Object.assign(new Error('unknown op: ' + op), { code: 'invalid' });
+    if (['phone', 'web'].includes(args?.clientSurface) && ['activeContext', 'readDraft', 'insertDraft', 'replaceDraft', 'openStrategyDir'].includes(op)) {
+      throw Object.assign(new Error('请在主机端操作桌面输入框或目录'), { code: 'invalid_surface' });
+    }
+    if (!Object.hasOwn(ops, op) || !fn) throw Object.assign(new Error('unknown op: ' + op), { code: 'invalid' });
     const data = await fn(args || {});
     const kv = { ['r.' + id]: { ok: true, data, at: Date.now() } };
-    if (op === 'runAdvisor') kv['latest.result'] = data;
+    if (op === 'runAdvisor' && !['phone', 'web'].includes(args?.clientSurface)) kv['latest.result'] = data;
     if (op === 'catalog') kv['helper.catalog'] = data;
     if (op === 'activeContext') kv['helper.context'] = data;
     if (op === 'listTargets') kv['helper.targets'] = data;
@@ -282,6 +286,8 @@ async function syncOnce(pid, pendingKv) {
 }
 
 async function main() {
+  fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
+  try { fs.chmodSync(DATA, 0o700); } catch (_) { /* per-user folder already */ }
   const prev = await stopPreviousInstance(DATA, process.pid);
   if (prev.stopped) {
     log(`已结束旧版助手进程 PID=${prev.pid}，准备接管单实例`);
@@ -432,6 +438,7 @@ async function main() {
         hbSeq++;
         kvToWrite['helper.hb'] = {
           v: VERSION,
+          contextSelection: true,
           pid: process.pid,
           port: host.port,
           seq: hbSeq,

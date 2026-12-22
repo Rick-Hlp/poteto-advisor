@@ -3,12 +3,14 @@
 // using Mira's embedded Node runtime (ELECTRON_RUN_AS_NODE=1):
 //   macOS:   LaunchAgent  ~/Library/LaunchAgents/pro.poteto-advisor.helper.plist
 //   Windows: Startup VBS  %APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\poteto-advisor-helper.vbs
+//   Linux:   systemd user unit, or XDG Autostart when no user manager is available
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { VERSION, isMainModule, stopPreviousInstance } from './advisor-helper.mjs';
+import { VERSION, isMainModule, readPidRecord, stopPreviousInstance } from './advisor-helper.mjs';
+import { mirasimHome } from './host.mjs';
 import { configPath, dataDir, defaultStrategyDir, resolveStrategyDir } from './config.mjs';
 import { ensureSeedStrategies } from './strategy-loader.mjs';
 
@@ -16,6 +18,127 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
 export const LABEL = 'pro.poteto-advisor.helper';
 export const WIN_STARTUP_FILE = 'poteto-advisor-helper.vbs';
+const LINUX_UNIT = LABEL + '.service';
+const LINUX_DESKTOP = LABEL + '.desktop';
+
+export function findLinuxRuntime({ env = process.env, home = os.homedir(), execPath = process.execPath } = {}) {
+  const override = env.POTETO_ADVISOR_MIRA_BIN?.trim();
+  const dirs = [...(env.PATH || '').split(path.delimiter), path.join(home, '.local', 'bin'), '/opt/Mira', '/opt/mira'];
+  const mira = dirs.filter(path.isAbsolute).flatMap((dir) => [path.join(dir, 'mira'), path.join(dir, 'Mira')]);
+  const candidates = override
+    ? [{ runtime: path.resolve(override), electron: true }]
+    : [
+        { runtime: env.APPIMAGE || execPath, electron: Boolean(process.versions.electron || env.ELECTRON_RUN_AS_NODE === '1') },
+        ...mira.map((runtime) => ({ runtime, electron: true })),
+        ...dirs.filter(path.isAbsolute).map((dir) => ({ runtime: path.join(dir, 'node'), electron: false })),
+      ];
+  for (const { runtime, electron } of candidates) {
+    try {
+      fs.accessSync(runtime, fs.constants.X_OK);
+      const output = execFileSync(runtime, ['-e',
+        'if (+process.versions.node.split(".")[0] >= 22 && typeof WebSocket === "function") console.log("poteto-runtime-ready")',
+      ], {
+        env: { ...env, ELECTRON_RUN_AS_NODE: electron ? '1' : '' },
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 3000,
+      });
+      if (output.trim() === 'poteto-runtime-ready') return { runtime, electron };
+    } catch (_) { /* try the next installed runtime */ }
+  }
+  throw new Error('Linux 需要 Node.js 22+ 或可用的 Mira 内置 Node。自定义 Mira 路径可通过 POTETO_ADVISOR_MIRA_BIN 指定。');
+}
+
+export function linuxStartupFiles({ env = process.env, home = os.homedir() } = {}) {
+  const config = path.isAbsolute(env.XDG_CONFIG_HOME || '') ? env.XDG_CONFIG_HOME : path.join(home, '.config');
+  return {
+    unit: path.join(config, 'systemd', 'user', LINUX_UNIT),
+    enabled: path.join(config, 'systemd', 'user', 'default.target.wants', LINUX_UNIT),
+    desktop: path.join(config, 'autostart', LINUX_DESKTOP),
+  };
+}
+
+export function buildLinuxLaunchers({ runtime, electron, script, data, launcher, miraHome }) {
+  const shellQuote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
+  const systemdQuote = (s) => JSON.stringify(s.replaceAll('%', '%%'));
+  // Desktop Entry values split and unescape before Exec parses the quoted argument.
+  const desktopQuote = (s) => '"' + s.replaceAll('%', '%%').replace(/["`$\\]/g, '\\$&').replaceAll('\\', '\\\\') + '"';
+  const startupLog = path.join(data, 'startup.log');
+  return {
+    launcher: [
+      '#!/bin/sh',
+      'umask 077',
+      `export POTETO_ADVISOR_DATA=${shellQuote(data)} MIRASIM_HOME=${shellQuote(miraHome)}`,
+      electron ? 'export ELECTRON_RUN_AS_NODE=1' : 'unset ELECTRON_RUN_AS_NODE',
+      `exec ${shellQuote(runtime)} ${shellQuote(script)} > /dev/null 2>> ${shellQuote(startupLog)}`,
+      '',
+    ].join('\n'),
+    unit: [
+      '[Unit]', 'Description=Poteto Advisor local helper',
+      '[Service]', 'Type=exec', `ExecStart=:/bin/sh ${systemdQuote(launcher)}`,
+      'Restart=on-failure', 'RestartSec=3',
+      '[Install]', 'WantedBy=default.target', '',
+    ].join('\n'),
+    desktop: [
+      '[Desktop Entry]', 'Type=Application', 'Name=Poteto Advisor local helper',
+      `Exec=/bin/sh ${desktopQuote(launcher)}`, 'Terminal=false', '',
+    ].join('\n'),
+  };
+}
+
+function systemctl(...args) {
+  execFileSync('systemctl', ['--user', ...args], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 8000 });
+}
+
+function systemdUserAvailable() {
+  try {
+    systemctl('show-environment');
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function removeLinuxAutostart(files, data, systemd) {
+  if (systemd && (fs.existsSync(files.unit) || fs.existsSync(files.enabled))) {
+    systemctl('disable', '--now', LINUX_UNIT);
+  }
+  for (const file of [files.desktop, files.enabled, files.unit]) fs.rmSync(file, { force: true });
+  if (systemd) systemctl('daemon-reload');
+  await stopPreviousInstance(data, process.pid);
+}
+
+async function startLinuxHelper({ files, data, systemd, launchers, launcher }) {
+  fs.writeFileSync(launcher, launchers.launcher, { mode: 0o700 });
+  fs.chmodSync(launcher, 0o700);
+  const file = systemd ? files.unit : files.desktop;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, systemd ? launchers.unit : launchers.desktop);
+  const startedAt = Date.now();
+  let pid;
+  try {
+    if (systemd) {
+      systemctl('daemon-reload');
+      systemctl('enable', '--now', LINUX_UNIT);
+    } else {
+      const child = spawn(launcher, [], { detached: true, stdio: 'ignore' });
+      pid = await new Promise((resolve, reject) => {
+        child.once('error', reject);
+        child.once('spawn', () => resolve(child.pid));
+      });
+      child.unref();
+    }
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const record = readPidRecord(data);
+      if (record?.at >= startedAt && (systemd || record.pid === pid)) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error('助手没有写入启动记录');
+  } catch (err) {
+    await removeLinuxAutostart(files, data, systemd);
+    throw new Error(`${err.message}。请检查 ${path.join(data, 'startup.log')}`, { cause: err });
+  }
+}
 
 export function findMiraRuntime({
   platform = process.platform,
@@ -90,6 +213,9 @@ async function runInstaller() {
   const winScript = process.platform === 'win32'
     ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', WIN_STARTUP_FILE)
     : windowsStartupScriptPath();
+  const linux = process.platform === 'linux';
+  const linuxFiles = linux ? linuxStartupFiles() : null;
+  const systemd = linux && systemdUserAvailable();
 
   if (has('--uninstall')) {
     if (process.platform === 'darwin') {
@@ -98,12 +224,17 @@ async function runInstaller() {
     } else if (process.platform === 'win32') {
       await stopPreviousInstance(DATA, process.pid);
       fs.rmSync(winScript, { force: true });
+    } else if (linux) {
+      await removeLinuxAutostart(linuxFiles, DATA, systemd);
     } else {
       await stopPreviousInstance(DATA, process.pid);
     }
     console.log('已移除土豆参谋本机助手开机自启（数据目录保留在 ' + DATA + '）');
     return;
   }
+
+  const linuxRuntime = linux ? findLinuxRuntime() : null;
+  if (linux) await removeLinuxAutostart(linuxFiles, DATA, systemd);
 
   const app = path.join(DATA, 'app');
   fs.mkdirSync(path.join(app, 'helper'), { recursive: true });
@@ -138,9 +269,9 @@ async function runInstaller() {
     ensureSeedStrategies(resolvedStratDir, path.join(app, 'strategies'));
   }
 
-  const runtime = findMiraRuntime();
+  const runtime = linuxRuntime?.runtime || findMiraRuntime();
   const script = path.join(app, 'helper', 'advisor-helper.mjs');
-  const electron = /Mira(\.exe)?$/i.test(runtime);
+  const electron = linuxRuntime?.electron ?? /Mira(\.exe)?$/i.test(runtime);
 
   if (process.platform === 'darwin') {
     fs.mkdirSync(path.dirname(plistPath), { recursive: true });
@@ -166,6 +297,12 @@ async function runInstaller() {
     fs.writeFileSync(winScript, buildWindowsVbs({ runtime, script, data: DATA, electron }));
     execFileSync('wscript.exe', ['//B', '//Nologo', winScript]);
     console.log(`已装好并启动土豆参谋本机助手 v${VERSION}（Windows 开机自启）：${winScript}`);
+  } else if (linux) {
+    const launcher = path.join(app, 'start-helper.sh');
+    const launchers = buildLinuxLaunchers({ runtime, electron, script, data: DATA, launcher, miraHome: mirasimHome() });
+    await startLinuxHelper({ files: linuxFiles, data: DATA, systemd, launchers, launcher });
+    console.log(`已装好并启动土豆参谋本机助手 v${VERSION}（${systemd ? 'systemd 用户服务' : 'XDG 登录自启'}）`);
+    console.log(`打开 Mira 后验证连接日志：tail -f "${path.join(DATA, 'helper.log')}"（已连上 Mira / 服务的插件）`);
   } else {
     console.log(`当前系统暂不支持自动开机自启，请手动运行本机助手 v${VERSION}：` + (electron ? 'ELECTRON_RUN_AS_NODE=1 ' : '') + runtime + ' ' + script);
   }

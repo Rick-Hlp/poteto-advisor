@@ -51,6 +51,9 @@ import {
 } from '../helper/advisor-helper.mjs';
 import {
   findMiraRuntime,
+  findLinuxRuntime,
+  buildLinuxLaunchers,
+  linuxStartupFiles,
   buildWindowsVbs,
   windowsStartupScriptPath,
 } from '../helper/install.mjs';
@@ -232,14 +235,14 @@ test('resolveRoomMeta distinguishes dm, group, and general with peer names', () 
   const meta = {
     me: { uid: 'usr_1' },
     rooms: [
-      { id: 'dm-ai-matrix+usr_1', kind: 'dm', members: ['usr_1', 'ai-matrix'], lastSeq: 3701 },
+      { id: 'dm-ai-matrix+fixture-user', kind: 'dm', members: ['usr_1', 'ai-matrix'], lastSeq: 3701 },
       { id: 'g-group', kind: 'group', title: '气垫船', lastSeq: 99 },
       { id: 'general', kind: 'general', lastSeq: 12 },
     ],
     assistants: [{ id: 'matrix', uid: 'ai-matrix', name: 'Mira Bot' }],
     people: [{ uid: 'usr_1', name: 'Alice' }],
   };
-  const dm = resolveRoomMeta('dm-ai-matrix+usr_1', meta);
+  const dm = resolveRoomMeta('dm-ai-matrix+fixture-user', meta);
   assert.equal(dm.kind, 'dm');
   assert.equal(dm.title, 'Mira Bot');
   const grp = resolveRoomMeta('g-group', meta);
@@ -571,17 +574,17 @@ test('pickDefaultDirectModel prioritizes balanced flagship models', () => {
   assert.equal(pickDefaultDirectModel(withoutNeon).key, 'codex::gpt-5.4');
 });
 
-test('plugin.json declares v0.7.4 session-scoped app with zero-config basic mode prompts and marketplace metadata', () => {
+test('plugin.json declares v0.7.5 session-scoped app with zero-config basic mode prompts and marketplace metadata', () => {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'plugin.json'), 'utf8'));
   const mira = manifest.extensions['pro.mira'];
   const app = mira.contributes.apps[0];
-  assert.equal(manifest.version, '0.7.4');
+  assert.equal(manifest.version, '0.7.5');
   assert.ok(mira.descriptionZh.length <= 240, 'descriptionZh stays within Mira 240-char cap');
   assert.equal(mira.cover, 'pro.mira/assets/cover.png');
   assert.equal(mira.screenshots.length, 3);
   assert.equal(app.scope, 'session');
-  assert.ok(Array.isArray(app.surfaces) && app.surfaces.includes('desktop') && app.surfaces.includes('web'));
+  assert.deepEqual(app.surfaces, ['desktop', 'web', 'phone']);
   assert.deepEqual(app.prompts.map((p) => p.id), ['stuck', 'polish', 'audit']);
   assert.deepEqual(mira.permissions, ['session:read', 'session:prompt']);
 });
@@ -742,7 +745,9 @@ function parseHtmlNodes(html) {
 async function createPanelHarness({
   prefs = {},
   drafts = null,
-  hb = { seq: 1, at: Date.now(), v: '0.7.4' },
+  hb = { seq: 1, at: Date.now(), v: '0.7.5' },
+  now = () => Date.now(),
+  strategies = null,
   context = { kind: 'dm', title: 'Mira Bot', targetId: 'dm-1', draftText: '', contextCount: 3 },
   targets = null,
   catalog = { capturedAt: 1, models: [] },
@@ -751,6 +756,7 @@ async function createPanelHarness({
   fillComposer = null,
   clipboard = undefined,
   execCommand = undefined,
+  hostPlatform = undefined,
   platform = 'MacIntel',
   userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)',
 } = {}) {
@@ -812,7 +818,7 @@ async function createPanelHarness({
   const modeTabButtons = ['default', 'follow', 'custom'].map((mode) => (
     makeStubNode('', mode === 'default' ? ['mode-tab', 'active'] : ['mode-tab'], { dataset: { mode } })
   ));
-  const ctxPresetButtons = ['1', '2', '5', '10', '20'].map((val) => (
+  const ctxPresetButtons = ['1', '2', '5', '10', '20', '50'].map((val) => (
     makeStubNode('', val === '10' ? ['ctx-preset-btn', 'active'] : ['ctx-preset-btn'], { dataset: { ctxPreset: val } })
   ));
 
@@ -820,7 +826,7 @@ async function createPanelHarness({
     if (dynamicResultEls.has(id)) return dynamicResultEls.get(id);
     if (DYNAMIC_RESULT_IDS.has(id)) return null;
     if (!elements.has(id)) {
-      const isHtmlContainer = id === 'resultArea' || id === 'modelList' || id === 'agentPills' || id === 'quotaControl' || id === 'webTargetOptions' || id === 'webQuickBar';
+      const isHtmlContainer = id === 'resultArea' || id === 'modelList' || id === 'agentPills' || id === 'quotaControl' || id === 'webTargetOptions' || id === 'webQuickBar' || id === 'ctxMessages' || id === 'strategyOptions';
       const nodeOpts = id === 'modelModeTabs'
         ? { querySelectorAll: (sel) => (sel === '[data-mode]' ? modeTabButtons : []) }
         : id === 'ctxLimitPresets'
@@ -848,6 +854,7 @@ async function createPanelHarness({
   };
 
   const store = new Map([['ui.prefs', prefs]]);
+  if (strategies) store.set('helper.strategies', strategies);
   if (drafts !== null) store.set('ui.drafts', drafts);
   if (hb !== null) store.set('helper.hb', hb);
   if (context !== null) store.set('helper.context', context);
@@ -878,6 +885,7 @@ async function createPanelHarness({
   };
 
   const space = {
+    platform: hostPlatform,
     ui: {
       toast: (msg) => {
         toasts.push(String(msg || ''));
@@ -951,7 +959,7 @@ async function createPanelHarness({
       ...(clipboard !== undefined ? { clipboard } : {}),
     },
     console,
-    Date,
+    Date: class extends Date { static now() { return now(); } },
     Math,
     JSON,
     Map,
@@ -2071,7 +2079,7 @@ await testAsync('P0-2: manual draft edit shows 已手改 + draftConflictBar on p
     hOffline.getEl('draftBox').dispatch('input');
     assert.equal(hOffline.getEl('draftDirtyTag').classList.contains('hidden'), false);
 
-    hOffline.store.set('helper.hb', { seq: 2, at: Date.now(), v: '0.7.4' });
+    hOffline.store.set('helper.hb', { seq: 2, at: Date.now(), v: '0.7.5' });
     hOffline.store.set('helper.context', { kind: 'dm', targetId: 'dm-1', title: 'Mira Bot', draftText: '', contextCount: 3 });
     await hOffline.poll();
     assert.equal(hOffline.getEl('draftBox').value, '离线写下的灵感');
@@ -2719,7 +2727,7 @@ await testAsync('v0.6.0: outdated helper version triggers versionBar alert and a
     assert.equal(hOld.getEl('helperPill').textContent, '在线');
     assert.equal(hOld.getEl('versionBar').classList.contains('hidden'), false);
     assert.match(hOld.getEl('versionMsg').textContent, /v0\.5\.0/);
-    assert.match(hOld.getEl('versionMsg').textContent, /v0\.7\.4/);
+    assert.match(hOld.getEl('versionMsg').textContent, /v0\.7\.5/);
 
     hOld.getEl('btnDismissVersion').dispatch('click');
     assert.equal(hOld.getEl('versionBar').classList.contains('hidden'), true);
@@ -2728,7 +2736,7 @@ await testAsync('v0.6.0: outdated helper version triggers versionBar alert and a
   }
 
   const hCur = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.4' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.5' },
   });
   try {
     assert.equal(hCur.getEl('helperPill').textContent, '在线');
@@ -3429,7 +3437,7 @@ await testAsync('P1-4 & P2-4: stopWaiting aborts old helperCall poll immediately
   }
 });
 
-await testAsync('Context limit picker: default 10, actual count when lower, presets 1/2/5/10/20, custom 1-50 clamp/block, >20 warning, per-session memory, and >10 end-to-end backend', async () => {
+await testAsync('Context limit picker: default 10, actual count when lower, presets 1/2/5/10/20/50, custom 1-50 clamp/block, >20 warning, per-session memory, and >10 end-to-end backend', async () => {
   // Part 1: Panel UI behavior & per-session memory
   const h = await createPanelHarness({
     context: { kind: 'dm', targetId: 'dm-short', title: '短会话', draftText: '问一句', contextCount: 4 },
@@ -3442,7 +3450,7 @@ await testAsync('Context limit picker: default 10, actual count when lower, pres
     h.getEl('btnCtxLimit').dispatch('click');
     assert.ok(!h.getEl('ctxLimitMenu').classList.contains('hidden'));
     const presets = h.getEl('ctxLimitPresets').querySelectorAll('[data-ctx-preset]');
-    assert.deepEqual(presets.map((b) => b.dataset.ctxPreset), ['1', '2', '5', '10', '20']);
+    assert.deepEqual(presets.map((b) => b.dataset.ctxPreset), ['1', '2', '5', '10', '20', '50']);
     presets[1].dispatch('click'); // preset 2
     assert.equal(h.getEl('ctxToggleLabel').textContent, '最近 2 条');
     assert.ok(h.getEl('ctxLimitMenu').classList.contains('hidden'), 'picker closes after selecting preset');
@@ -3801,7 +3809,7 @@ await testAsync('v0.7.0: panel switches install command, manual copy hint, and f
 
     // Manual copy fallback shows Ctrl+C on Windows
     const hNoClip = await createPanelHarness({
-      hb: { seq: 1, at: Date.now(), v: '0.7.4' },
+      hb: { seq: 1, at: Date.now(), v: '0.7.5' },
       platform: 'Win32',
       userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
       clipboard: { async writeText() { throw new Error('blocked'); } },
@@ -3826,7 +3834,7 @@ await testAsync('v0.7.0: panel switches install command, manual copy hint, and f
 
 await testAsync('v0.7.0: top-bar hover quick-guide opens on hover/pin, closes on leave/Escape, and status tooltip avoids duplicate prefix', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.4' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.5' },
   });
   try {
     // Check right-rail status tooltip never duplicates "土豆参谋" and stays <= 80 chars
@@ -3892,7 +3900,7 @@ await testAsync('v0.7.0: top-bar hover quick-guide opens on hover/pin, closes on
 
 await testAsync('v0.7.0: stuck suggestions use 方案 A/B + pick-one hint when multiple and stay clean when single', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.4' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.5' },
   });
   try {
     // Multiple suggestions: show pick-one hint + 方案 A / 方案 B pills, and strip leading 1. / 方案 B： prefixes
@@ -3978,7 +3986,7 @@ await testAsync('v0.7.0: suggestion prefix cleaning keeps decimals and clock tim
 await testAsync('v0.7.2: Web Chrome UA reuses local helper engine with manual target picker and native fillComposer while isolating Desktop focus & composer', async () => {
   const filled = [];
   const h = await createPanelHarness({
-    hb: { seq: 42, at: Date.now(), v: '0.7.4' },
+    hb: { seq: 42, at: Date.now(), v: '0.7.5' },
     context: {
       kind: 'dm',
       title: '会议梳理与PPT助手',
@@ -4063,6 +4071,7 @@ await testAsync('v0.7.2: Web Chrome UA reuses local helper engine with manual ta
     // Open web target picker and select dm · 官定-Codex
     h.getEl('btnWebTargetTrigger').dispatch('click');
     assert.equal(h.getEl('webTargetMenu').classList.contains('hidden'), false);
+    h.getEl('btnTargetDm').dispatch('click');
     const opts = h.getEl('webTargetOptions').querySelectorAll('[data-web-target-key]');
     const codexOpt = opts.find((b) => b.dataset.webTargetKey === 'dm:dm-ai-codex');
     assert.ok(codexOpt, '官定-Codex option must be listed in webTargetOptions');
@@ -4142,7 +4151,7 @@ await testAsync('v0.7.2: Web Safari UA without helper beside bound Work Session 
 
 await testAsync('v0.7.2: Mira Desktop Electron UA stays online, binds to helper context, mirrors draft, and uses Desktop replaceDraft', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 9, at: Date.now(), v: '0.7.4' },
+    hb: { seq: 9, at: Date.now(), v: '0.7.5' },
     context: {
       kind: 'dm',
       title: '会议梳理与PPT助手',
@@ -4257,7 +4266,7 @@ await testAsync('v0.7.3: Web Chrome UA renders top-5 #webQuickBar, 1-click switc
   };
 
   const hWeb = await createPanelHarness({
-    hb: { seq: 50, at: Date.now(), v: '0.7.4' },
+    hb: { seq: 50, at: Date.now(), v: '0.7.5' },
     targets: sixTargets,
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   });
@@ -4279,10 +4288,14 @@ await testAsync('v0.7.3: Web Chrome UA renders top-5 #webQuickBar, 1-click switc
 
     // Open menu and pin the oldest room (dm-old) -> moves to front of #webQuickBar with ★
     hWeb.getEl('btnWebTargetTrigger').dispatch('click');
-    assert.match(hWeb.getEl('webTargetOptions').innerHTML, /最近活跃/);
-    assert.match(hWeb.getEl('webTargetOptions').innerHTML, /私聊 \/ Bot/);
-    assert.match(hWeb.getEl('webTargetOptions').innerHTML, /群聊 \/ 频道/);
-    assert.match(hWeb.getEl('webTargetOptions').innerHTML, /工作会话/);
+    assert.doesNotMatch(hWeb.getEl('webTargetOptions').innerHTML, /最热群聊|第四会话/);
+    hWeb.getEl('btnTargetGroup').dispatch('click');
+    assert.match(hWeb.getEl('webTargetOptions').innerHTML, /最热群聊/);
+    assert.doesNotMatch(hWeb.getEl('webTargetOptions').innerHTML, /次新私聊|第四会话/);
+    hWeb.getEl('btnTargetSession').dispatch('click');
+    assert.match(hWeb.getEl('webTargetOptions').innerHTML, /第四会话/);
+    assert.doesNotMatch(hWeb.getEl('webTargetOptions').innerHTML, /最热群聊|次新私聊/);
+    hWeb.getEl('btnTargetDm').dispatch('click');
     const pinBtns = hWeb.getEl('webTargetOptions').querySelectorAll('[data-web-pin]');
     const oldPinBtn = pinBtns.find((b) => b.dataset.webPin === 'dm:dm-old');
     assert.ok(oldPinBtn, 'dm-old pin button exists');
@@ -4299,7 +4312,7 @@ await testAsync('v0.7.3: Web Chrome UA renders top-5 #webQuickBar, 1-click switc
 
   // Desktop Electron UA keeps #webQuickBar hidden
   const hDesk = await createPanelHarness({
-    hb: { seq: 51, at: Date.now(), v: '0.7.4' },
+    hb: { seq: 51, at: Date.now(), v: '0.7.5' },
     targets: sixTargets,
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) @mirasim/desktop/0.0.912 Chrome/134.0.0.0 Electron/45.4.1 Safari/537.36',
   });
@@ -4438,6 +4451,284 @@ await testAsync('v0.7.4: strictBinding=true with explicit expectedBinding skips 
     else process.env.HOME = origHome;
     fs.rmSync(tmpHome, { recursive: true, force: true });
   }
+});
+
+test('Linux startup uses XDG config paths and quotes Unicode, spaces, and shell metacharacters', () => {
+  const data = "/home/test/参谋 ' $ %";
+  const launcher = data + '/app/start-helper.sh';
+  const built = buildLinuxLaunchers({
+    runtime: '/usr/bin/node', electron: false, script: data + '/app/helper/advisor-helper.mjs',
+    data, launcher, miraHome: '/home/test/.mirasim',
+  });
+  assert.equal(linuxStartupFiles({ env: { XDG_CONFIG_HOME: '/test/config' } }).desktop,
+    '/test/config/autostart/pro.poteto-advisor.helper.desktop');
+  assert.equal(linuxStartupFiles({ env: { XDG_CONFIG_HOME: 'relative' }, home: '/home/test' }).enabled,
+    '/home/test/.config/systemd/user/default.target.wants/pro.poteto-advisor.helper.service');
+  assert.ok(built.launcher.includes("参谋 '\\'' $ %"));
+  assert.ok(built.unit.includes('ExecStart=:/bin/sh "/home/test/参谋 \' $ %%/app/start-helper.sh"'));
+  assert.ok(built.desktop.includes('%%/app/start-helper.sh'));
+});
+
+test('Linux runtime validates WebSocket-capable Node and rejects a bad explicit Mira binary', () => {
+  assert.deepEqual(findLinuxRuntime({ env: {}, execPath: process.execPath }), {
+    runtime: process.execPath, electron: false,
+  });
+  assert.throws(() => findLinuxRuntime({ env: { POTETO_ADVISOR_MIRA_BIN: './missing-runtime-for-test' } }), /Node.js 22/);
+});
+
+await testAsync('Mobile host marker uses the native session and ignores desktop results and clipboard focus', async () => {
+  const requests = [];
+  const fills = [];
+  const h = await createPanelHarness({
+    hostPlatform: 'phone',
+    hb: { seq: 1, at: Date.now() - 60_000, v: '0.7.5' },
+    userAgent: 'Chrome/131.0 Electron/35.0',
+    sessionSdk: {
+      bound: () => true,
+      info: async () => ({ sessionKey: 'test:mobile', title: '验收工作会话' }),
+      send: async (...args) => requests.push(args),
+    },
+    fillComposer: async (...args) => fills.push(args),
+    clipboard: { writeText: async () => { throw new Error('blocked'); } },
+    execCommand: () => assert.fail('touch mode must not use the focus-stealing copy fallback'),
+  });
+  try {
+    assert.equal(h.getEl('helperPill').textContent, '手机基础');
+    assert.match(h.getEl('bindText').textContent, /验收工作会话/);
+    h.getEl('btnStuck').dispatch('click');
+    await h.flush();
+    assert.equal(requests[0][0], 'stuck');
+    assert.equal(h.calls.length, 0);
+    h.store.set('latest.result', {
+      id: 'desktop', action: 'stuck', at: Date.now(), diagnosis: '其他窗口的诊断',
+      execution: { channel: 'direct' },
+    });
+    await h.poll();
+    assert.doesNotMatch(h.getEl('resultArea').innerHTML, /其他窗口的诊断/);
+    h.store.set('latest.result', {
+      id: 'mobile', action: 'stuck', at: Date.now(), diagnosis: '当前会话诊断',
+      execution: { channel: 'session' },
+      suggestions: [{ text: '如何验收？' }],
+    });
+    await h.poll();
+    h.getEl('resultArea').querySelectorAll('[data-insert]')[0].dispatch('click');
+    await h.flush();
+    assert.equal(fills[0][0], '如何验收？');
+    assert.equal(fills[0][1].mode, 'append');
+    h.getEl('manualCopyText').focus = () => assert.fail('touch mode must not focus the textarea');
+    h.getEl('resultArea').querySelectorAll('[data-copy-sug]')[0].dispatch('click');
+    await h.flush();
+    assert.equal(h.getEl('manualCopyText').value, '如何验收？');
+    assert.match(h.getEl('manualCopyHint').textContent, /长按/);
+  } finally {
+    h.dispose();
+  }
+});
+
+await testAsync('Phone relay keeps desktop context and composer isolated and falls back to the native Work Session', async () => {
+  let currentTime = Date.now();
+  let leaveRunPending = false;
+  const sends = [];
+  const fills = [];
+  const work = { kind: 'session', targetId: 'test:active', title: '当前工作会话', lastActiveAt: 1 };
+  const room = { kind: 'group', targetId: 'g-demo', title: '示例群聊', lastActiveAt: 2 };
+  const h = await createPanelHarness({
+    hostPlatform: 'phone',
+    now: () => currentTime,
+    hb: { seq: 1, at: currentTime, v: '0.7.5', contextSelection: true },
+    context: { kind: 'dm', targetId: 'dm-desktop', title: '桌面焦点', draftText: '桌面草稿' },
+    targets: { targets: [work, room] },
+    strategies: { strategies: [{ id: 'engineering', name: '工程风' }, { id: 'brief', name: '精简风' }] },
+    prefs: { modelMode: 'custom', selectedModel: 'codex::example', selectedEffort: 'high', selectedStrategy: 'engineering' },
+    catalog: {
+      capturedAt: 1,
+      models: [{ key: 'codex::example', agent: 'codex', modelId: 'example', label: '示例模型', efforts: ['low', 'high'] }],
+    },
+    sessionSdk: {
+      bound: () => true,
+      info: async () => ({ sessionKey: work.targetId, title: work.title }),
+      send: async (...args) => sends.push(args),
+    },
+    fillComposer: async (...args) => fills.push(args),
+    onHelperCall: (op, args) => {
+      if (op === 'contextMessages') {
+        return { ok: true, data: {
+          ...args.binding,
+          messages: Array.from({ length: 6 }, (_, i) => ({
+            id: 'message-' + (i + 1), sequence: '#' + (i + 1),
+            role: i % 2 ? '助手' : '用户', time: '10:30', preview: '上下文示例 ' + (i + 1),
+          })),
+        } };
+      }
+      if (op === 'listStrategies') return { ok: true, data: {} };
+      assert.equal(op, 'runAdvisor', 'phone must use the explicit target relay only');
+      if (leaveRunPending) return undefined;
+      const { kind, targetId, title } = args.expectedBinding;
+      return { ok: true, data: {
+        id: args.clientReqId,
+        action: args.action,
+        diagnosis: '中继诊断',
+        suggestions: [{ text: '如何查验结果？' }],
+        execution: { channel: 'direct', clientSurface: 'phone', bindingKind: kind, bindingTargetId: targetId, bindingTitle: title },
+      } };
+    },
+  });
+  try {
+    assert.equal(h.getEl('helperPill').textContent, '主机中继在线');
+    assert.match(h.getEl('bindText').textContent, /当前工作会话/);
+    assert.doesNotMatch(h.getEl('bindText').textContent, /桌面焦点/);
+    assert.equal(h.getEl('draftBox').value, '');
+    assert.equal(h.calls.length, 0);
+
+    h.getEl('btnStrategyTrigger').dispatch('click');
+    h.getEl('strategyOptions').querySelectorAll('[data-strategy-id]').find((b) => b.dataset.strategyId === 'brief').dispatch('click');
+    assert.equal(h.getEl('strategyCurrentName').textContent, '精简风');
+    h.getEl('btnCtxLimit').dispatch('click');
+    h.getEl('btnContextSelected').dispatch('click');
+    await h.flush();
+    assert.equal(h.calls.find((call) => call.op === 'contextMessages').args.binding.targetId, work.targetId);
+    const messages = h.getEl('ctxMessages').querySelectorAll('[data-message-id]');
+    assert.equal(messages.length, 6);
+    h.getEl('btnSelectAllContext').dispatch('click');
+    assert.ok(messages.every((node) => node.checked));
+    h.getEl('btnSelectRecentContext').dispatch('click');
+    assert.equal(messages[0].checked, false);
+    assert.equal(messages[5].checked, true);
+    h.getEl('btnClearContext').dispatch('click');
+    assert.ok(messages.every((node) => !node.checked));
+    for (const node of [messages[1], messages[4]]) {
+      node.checked = true;
+      node.dispatch('change');
+    }
+    assert.match(h.getEl('ctxMessageStatus').textContent, /已选 2 条/);
+    h.getEl('btnUseSelection').dispatch('click');
+    h.getEl('btnStuck').dispatch('click');
+    await h.flush();
+    const call = h.calls.find((c) => c.op === 'runAdvisor');
+    assert.equal(call.args.clientSurface, 'phone');
+    assert.equal(call.args.strictBinding, true);
+    assert.equal(call.args.respectEmptyDraft, true);
+    assert.equal(call.args.expectedBinding.targetId, work.targetId);
+    assert.equal(call.args.contextMode, 'selected');
+    assert.deepEqual(Array.from(call.args.contextMessageIds), ['message-2', 'message-5']);
+    assert.equal(call.args.strategy, 'brief');
+    assert.equal(call.args.model, 'example');
+    assert.equal(call.args.effort, 'high');
+    assert.equal(sends.length, 0);
+    h.getEl('resultArea').querySelectorAll('[data-insert]')[0].dispatch('click');
+    await h.flush();
+    assert.equal(fills[0][0], '如何查验结果？');
+
+    assert.equal(h.getEl('webQuickBar').classList.contains('hidden'), true);
+    h.getEl('btnWebTargetTrigger').dispatch('click');
+    assert.match(h.getEl('webTargetOptions').innerHTML, /当前工作会话/);
+    assert.doesNotMatch(h.getEl('webTargetOptions').innerHTML, /示例群聊/);
+    h.getEl('btnTargetGroup').dispatch('click');
+    const roomOption = h.getEl('webTargetOptions').querySelectorAll('[data-web-target-key]').find((b) => b.dataset.webTargetKey === 'group:g-demo');
+    roomOption.dispatch('click');
+    assert.match(h.getEl('bindText').textContent, /示例群聊/);
+    assert.equal(h.getEl('ctxToggleLabel').textContent, '最近 10 条');
+    assert.equal(h.getEl('ctxSourceLabel').textContent, '群聊 · 示例群聊');
+    h.getEl('draftBox').value = '群聊草稿';
+    h.getEl('draftBox').dispatch('input');
+    h.getEl('btnStuck').dispatch('click');
+    await h.flush();
+    assert.equal(h.getEl('resultArea').querySelectorAll('[data-insert]').length, 0, 'room result cannot fill the open Work Session');
+    leaveRunPending = true;
+    h.getEl('btnStuck').dispatch('click');
+    await h.flush();
+    currentTime += 41_000;
+    await h.poll();
+    assert.equal(h.getEl('helperPill').textContent, '手机基础');
+    assert.match(h.getEl('bindText').textContent, /当前工作会话/);
+    assert.equal(h.getEl('errorWrap').classList.contains('hidden'), true);
+    assert.equal(sends.length, 0, 'an interrupted relay is never automatically submitted a second time');
+    h.getEl('btnStuck').dispatch('click');
+    await h.flush();
+    assert.equal(sends[0][0], 'stuck');
+    assert.notEqual(sends[0][1], '群聊草稿');
+
+    h.store.set('helper.hb', { seq: 2, at: currentTime, v: '0.7.5', contextSelection: true });
+    await h.poll();
+    assert.equal(h.getEl('helperPill').textContent, '主机中继在线');
+    assert.match(h.getEl('bindText').textContent, /示例群聊/);
+    assert.equal(h.getEl('draftBox').value, '群聊草稿');
+    assert.ok(h.calls.every((c) => !['activeContext', 'readDraft', 'insertDraft', 'replaceDraft'].includes(c.op)));
+  } finally {
+    h.dispose();
+  }
+});
+
+await testAsync('All four context modes pass the exact ordered message content to the model', async () => {
+  const messages = Array.from({ length: 55 }, (_, i) => ({
+    kind: 'message', seq: i + 1, by: i % 2 ? 'ai-test' : 'test-user',
+    ts: '2026-12-22T10:30:00+08:00', text: 'FIXTURE-MESSAGE-' + String(i + 1).padStart(2, '0'),
+  }));
+  const fake = makeProtocolFakeHost({ replyText: JSON.stringify({ diagnosis: 'ok', suggestions: [{ text: '继续' }] }) });
+  const hostRequest = fake.host.request;
+  const historyRequests = [];
+  const chat = { kind: 'group', targetId: 'g-fixture', title: '示例群聊' };
+  const session = { kind: 'session', targetId: 'codex:fixture', title: '示例工作会话' };
+  fake.host.interact = () => assert.fail('remote history and runs must not inspect desktop focus');
+  fake.host.request = async (frame, matcher, timeoutMs) => {
+    if (frame.type === 'chatHistory') {
+      historyRequests.push(frame);
+      assert.equal(frame.room, chat.targetId);
+      return { events: messages.slice(-frame.limit) };
+    }
+    if (frame.type === 'getHistory' && frame.sessionKey === session.targetId) {
+      return { turns: [
+        { taskId: 'turn-1', prompt: 'TURN-ONE-USER', text: 'TURN-ONE-ASSISTANT' },
+        { taskId: 'turn-2', prompt: 'TURN-TWO-USER', text: 'TURN-TWO-ASSISTANT' },
+      ] };
+    }
+    return hostRequest(frame, matcher, timeoutMs);
+  };
+  const reader = createContextReader(fake.host, () => {});
+  const runner = createModelRunner(fake.host, () => {}, reader);
+  const summary = await reader.listContextMessages(chat);
+  assert.equal(summary.messages.length, 50);
+  assert.equal(summary.messages[0].sequence, '#6');
+  assert.equal(summary.messages[0].role, '助手');
+  assert.equal(summary.messages[0].time, '10:30');
+  assert.equal(summary.messages[0].preview, 'FIXTURE-MESSAGE-06');
+  assert.ok(Buffer.byteLength(JSON.stringify(summary)) < 24_000);
+  const base = {
+    action: 'stuck', draft: '验收提问', agent: 'antigravity', model: 'gemini-4-neon',
+    clientSurface: 'phone', expectedBinding: chat,
+  };
+  for (const [options, expected] of [
+    [{ contextMode: 'recent', contextLimit: 2 }, [54, 55]],
+    [{ contextMode: 'all', contextLimit: 2 }, Array.from({ length: 50 }, (_, i) => i + 6)],
+    [{ contextMode: 'selected', contextMessageIds: [summary.messages[49].id, summary.messages[1].id] }, [7, 55]],
+    [{ contextMode: 'draft' }, []],
+  ]) {
+    const before = historyRequests.length;
+    const response = await runner.runAdvisor({ ...base, ...options });
+    const actualPrompt = fake.sent.filter((frame) => frame.type === 'prompt').at(-1).prompt;
+    const included = Array.from(actualPrompt.matchAll(/FIXTURE-MESSAGE-(\d\d)/g), (match) => Number(match[1]));
+    assert.deepEqual(included, expected);
+    assert.equal(response.execution.contextMessageCount, expected.length);
+    if (!expected.length) assert.equal(historyRequests.length, before, 'draft mode must not request history');
+  }
+
+  const sessionSummary = await reader.listContextMessages(session);
+  const selected = [sessionSummary.messages[0].id, sessionSummary.messages[3].id];
+  const result = await runner.runAdvisor({ ...base, expectedBinding: session, contextMode: 'selected', contextMessageIds: selected });
+  const sessionPrompt = fake.sent.filter((frame) => frame.type === 'prompt').at(-1).prompt;
+  assert.deepEqual(sessionPrompt.match(/TURN-(?:ONE|TWO)-(?:USER|ASSISTANT)/g), ['TURN-ONE-USER', 'TURN-TWO-ASSISTANT']);
+  assert.equal(result.execution.contextMessageCount, 2);
+  const promptCount = fake.sent.filter((frame) => frame.type === 'prompt').length;
+  messages[6].retracted = true;
+  await assert.rejects(
+    () => runner.runAdvisor({ ...base, contextMode: 'selected', contextMessageIds: [summary.messages[1].id] }),
+    (error) => error.code === 'context_selection_changed',
+  );
+  await assert.rejects(
+    () => runner.runAdvisor({ ...base, expectedBinding: session, contextMode: 'selected', contextMessageIds: [summary.messages[2].id] }),
+    (error) => error.code === 'context_selection_changed',
+  );
+  assert.equal(fake.sent.filter((frame) => frame.type === 'prompt').length, promptCount);
 });
 
 console.log(`ALL ${passed} UNIT TESTS PASSED`);

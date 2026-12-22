@@ -3,6 +3,7 @@
 // resolves inherited model (session -> session model, Bot DM -> Bot model, group/channel -> Mira Bot model),
 // and fetches ONLY the currently active room/session's recent history when requested.
 import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 
 const LIVE = ':not([inert] *):not([hidden] *):not([aria-hidden="true"] *):not([data-pane-hidden] *)';
 export const CHAT_TEXTBOX_SEL = '[data-chat-composer] [role="textbox"]' + LIVE;
@@ -42,7 +43,8 @@ export function cleanSessionTitle(raw) {
 }
 
 export function formatTimeShort(ts) {
-  const s = String(ts || '');
+  const value = typeof ts === 'number' ? new Date(ts) : null;
+  const s = value && Number.isFinite(value.getTime()) ? value.toISOString() : String(ts || '');
   const m = /T(\d{2}:\d{2})/.exec(s);
   return m ? m[1] : '';
 }
@@ -235,7 +237,7 @@ function sliceAndCapLines(lines, { limit = DEFAULT_CONTEXT_LIMIT, maxChars } = {
   };
 }
 
-export function formatChatEvents(events, { limit = DEFAULT_CONTEXT_LIMIT, maxChars } = {}) {
+function chatMessages(events) {
   const list = Array.isArray(events) ? events : [];
   const kept = [];
   for (const ev of list) {
@@ -258,10 +260,52 @@ export function formatChatEvents(events, { limit = DEFAULT_CONTEXT_LIMIT, maxCha
     const seqTag = typeof ev.seq === 'number' ? `#${ev.seq}` : '';
     const head = [seqTag, who, t].filter(Boolean).join(' ');
     const snippet = body.length > MAX_ITEM_CHARS ? body.slice(0, MAX_ITEM_CHARS) + '…' : body;
-    kept.push(`[${head}] ${snippet}`);
+    kept.push({
+      id: seqTag || '',
+      sequence: seqTag,
+      role: String(ev.by || '').startsWith('ai-') ? '助手' : '成员',
+      who: who.slice(0, 48),
+      time: t,
+      body,
+      line: `[${head.slice(0, 80)}] ${snippet}`,
+    });
   }
 
-  return sliceAndCapLines(kept, { limit, maxChars });
+  return kept;
+}
+
+export function formatChatEvents(events, opts) {
+  return sliceAndCapLines(chatMessages(events).map((message) => message.line), opts);
+}
+
+export function normalizeContextMode(mode, includeContext) {
+  if (mode === 'draft' || mode === 'selected' || mode === 'all' || mode === 'recent') return mode;
+  return includeContext === false ? 'draft' : 'recent';
+}
+
+function sessionMessages(turns) {
+  const messages = [];
+  for (const turn of turns) {
+    if (!turn) continue;
+    const time = formatTimeShort(turn.ts || turn.at || turn.createdAt || turn.startedAt);
+    for (const [side, role, raw] of [['user', '用户', turn.prompt], ['assistant', '助手', turn.text]]) {
+      const body = String(raw || '').replace(/\s+/g, ' ').trim();
+      if (!body) continue;
+      messages.push({
+        id: turn.taskId ? `${turn.taskId}:${side}` : '',
+        sequence: '',
+        role,
+        time,
+        body,
+        line: `${role}：${body.slice(0, MAX_ITEM_CHARS)}${body.length > MAX_ITEM_CHARS ? '…' : ''}`,
+      });
+    }
+  }
+  return messages;
+}
+
+function contextSelectionError() {
+  return Object.assign(new Error('所选消息已变动或超出最近 50 条，请重新勾选。'), { code: 'context_selection_changed' });
 }
 
 export function createContextReader(host, log) {
@@ -777,80 +821,92 @@ export function createContextReader(host, log) {
     };
   }
 
-  // Strictly reads ONLY the currently active room or session history.
-  async function fetchActiveContextHistory(activeCtx, { limit = DEFAULT_CONTEXT_LIMIT, maxChars } = {}) {
-    const cappedLimit = clampContextLimit(limit);
-    const ctx = activeCtx && activeCtx.kind && activeCtx.kind !== 'none'
-      ? activeCtx
-      : await detectActiveContext(null);
-
-    if (!ctx || ctx.kind === 'none' || !ctx.targetId) {
-      return {
-        kind: (ctx && ctx.kind) || 'none',
-        title: (ctx && ctx.title) || '',
-        targetId: '',
-        messageCount: 0,
-        contextText: '',
-      };
-    }
-
+  // Remote requests carry an explicit target and never resolve desktop focus.
+  async function readTargetMessages(ctx, limit) {
+    if (!ctx?.targetId || !['session', 'dm', 'group', 'general'].includes(ctx.kind)) return [];
+    const reqId = 'pa-history-' + randomUUID();
     if (ctx.kind === 'session') {
-      try {
-        const fetchLimit = Math.min(60, Math.max(12, cappedLimit));
-        const hReq = 'pa-gh-' + Date.now().toString(36);
-        const hRes = await host.request(
-          { type: 'getHistory', reqId: hReq, sessionKey: ctx.targetId, limit: fetchLimit },
-          (m) => (m.type === 'history' && m.reqId === hReq ? m : undefined),
-          8000,
-        );
-        const turns = (hRes && Array.isArray(hRes.turns)) ? hRes.turns : [];
-        const lines = [];
-        for (const t of turns) {
-          const u = String(t.prompt || '').replace(/\s+/g, ' ').trim().slice(0, MAX_ITEM_CHARS);
-          const a = String(t.text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_ITEM_CHARS);
-          if (u) lines.push(`用户：${u}`);
-          if (a) lines.push(`助手：${a}`);
-        }
-        const formatted = sliceAndCapLines(lines, { limit: cappedLimit, maxChars });
-        return {
-          kind: 'session',
-          title: ctx.title,
-          targetId: ctx.targetId,
-          messageCount: formatted.messageCount,
-          contextText: formatted.contextText,
-        };
-      } catch (e) {
-        log && log('读取工作会话上下文失败：' + (e.message || e));
-        return { kind: 'session', title: ctx.title, targetId: ctx.targetId, messageCount: 0, contextText: '' };
-      }
-    }
-
-    try {
-      const reqId = 'pa-ch-' + Date.now().toString(36);
-      const fetchLimit = Math.min(120, Math.max(15, cappedLimit + 20));
-      const res = await host.request(
-        { type: 'chatHistory', reqId, room: ctx.targetId, limit: fetchLimit },
-        (m) => (m.type === 'chatPage' && m.reqId === reqId ? m : undefined),
+      const hRes = await host.request(
+        { type: 'getHistory', reqId, sessionKey: ctx.targetId, limit: Math.max(12, limit) },
+        (m) => (m.type === 'history' && m.reqId === reqId ? m : undefined),
         8000,
       );
-      const events = (res && Array.isArray(res.events)) ? res.events : [];
-      const formatted = formatChatEvents(events, { limit: cappedLimit, maxChars });
-      return {
-        kind: ctx.kind,
-        title: ctx.title,
-        targetId: ctx.targetId,
-        messageCount: formatted.messageCount,
-        contextText: formatted.contextText,
-      };
+      if (!hRes || hRes.ok === false || !Array.isArray(hRes.turns)) throw new Error('读取工作会话历史失败');
+      return sessionMessages(hRes.turns);
+    }
+    const res = await host.request(
+      { type: 'chatHistory', reqId, room: ctx.targetId, limit: Math.max(15, limit + 20) },
+      (m) => (m.type === 'chatPage' && m.reqId === reqId ? m : undefined),
+      8000,
+    );
+    if (!res || res.ok === false || !Array.isArray(res.events)) throw new Error('读取聊天历史失败');
+    return chatMessages(res.events);
+  }
+
+  function selectableMessages(ctx, messages) {
+    const window = messages.slice(-MAX_CONTEXT_LIMIT);
+    const ids = window.map((message) => {
+      // Bind identifiers to both their target and content. A changed or retracted
+      // message must be selected again, and duplicate unkeyed turns are ambiguous.
+      return createHash('sha256')
+        .update(JSON.stringify([ctx.kind, ctx.targetId, message.id, message.role, message.time, message.body]))
+        .digest('base64url').slice(0, 22);
+    });
+    const repeated = new Set(ids.filter((id, index) => ids.indexOf(id) !== index));
+    return window.map((message, index) => ({
+      ...message,
+      id: repeated.has(ids[index]) ? '' : ids[index],
+      sequence: message.sequence || `#${index + 1}`,
+    }));
+  }
+
+  async function listContextMessages(ctx) {
+    if (!ctx?.targetId || !['session', 'dm', 'group', 'general'].includes(ctx.kind)) {
+      throw Object.assign(new Error('请先选择对话'), { code: 'invalid_target' });
+    }
+    const messages = selectableMessages(ctx, await readTargetMessages(ctx, MAX_CONTEXT_LIMIT));
+    return {
+      kind: ctx.kind,
+      targetId: ctx.targetId,
+      limit: MAX_CONTEXT_LIMIT,
+      messages: messages.map(({ id, sequence, role, who, time, body }) => ({
+        id, sequence, role, who, time, preview: body.replace(/\s+/g, ' ').slice(0, 80),
+      })),
+    };
+  }
+
+  async function fetchActiveContextHistory(activeCtx, { limit = DEFAULT_CONTEXT_LIMIT, maxChars, mode, messageIds } = {}) {
+    const ctx = activeCtx || await detectActiveContext(null);
+    const result = { kind: ctx?.kind || 'none', title: ctx?.title || '', targetId: ctx?.targetId || '' };
+    const selectionMode = normalizeContextMode(mode);
+    const empty = { ...result, messageCount: 0, contextText: '' };
+    if (selectionMode === 'draft') return empty;
+
+    const bounded = selectionMode === 'recent' ? clampContextLimit(limit) : MAX_CONTEXT_LIMIT;
+    const selectedIds = selectionMode === 'selected' && Array.isArray(messageIds) ? new Set(messageIds) : null;
+    if (selectionMode === 'selected' && (!selectedIds?.size || selectedIds.size > MAX_CONTEXT_LIMIT || !ctx?.targetId)) {
+      throw contextSelectionError();
+    }
+    try {
+      const messages = await readTargetMessages(ctx, bounded);
+      if (selectedIds) {
+        const selected = selectableMessages(ctx, messages).filter((message) => message.id && selectedIds.has(message.id));
+        if (selected.length !== selectedIds.size) throw contextSelectionError();
+        return { ...result, messageCount: selected.length, contextText: selected.map((message) => message.line).join('\n') };
+      }
+      const options = { limit: bounded, maxChars: maxChars ?? (mode ? bounded * (MAX_ITEM_CHARS + 84) : undefined) };
+      return { ...result, ...sliceAndCapLines(messages.map((message) => message.line), options) };
     } catch (e) {
-      log && log(`读取聊天室上下文失败（${ctx.targetId}）：` + (e.message || e));
-      return { kind: ctx.kind, title: ctx.title, targetId: ctx.targetId, messageCount: 0, contextText: '' };
+      if (mode) throw e;
+      log?.('读取上下文失败：' + (e.message || e));
+      return empty;
     }
   }
 
   return {
     detectActiveContext,
     fetchActiveContextHistory,
+    listContextMessages,
     getChatMeta,
     listAvailableTargets,
   };

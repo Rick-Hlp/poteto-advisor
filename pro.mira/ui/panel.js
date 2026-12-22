@@ -1,6 +1,6 @@
-// Poteto Advisor Mira right-rail panel (v0.7.4).
+// Poteto Advisor Mira right-rail panel (v0.7.5).
 // Universal Mira plugin panel with zero-config session basic mode (space.session.send),
-// local helper enhanced mode (macOS + Windows login auto-start), helper version alignment,
+// local helper enhanced mode (macOS, Windows, Linux login auto-start), helper version alignment,
 // hoverable quick-guide popover, strict cross-session isolation, manual draft conflict
 // resolution, empty/duplicate rewrite guards, live undo conflict checks, and copy fallback.
 (function () {
@@ -14,6 +14,7 @@
     helperPill: $('helperPill'),
     btnQuickGuide: $('btnQuickGuide'),
     quickGuideCard: $('quickGuideCard'),
+    quickGuideDrawer: $('quickGuideDrawer'),
     guideTitleText: $('guideTitleText'),
     guideBadgeText: $('guideBadgeText'),
     btnGuideLang: $('btnGuideLang'),
@@ -41,6 +42,12 @@
     btnCtxLimitApply: $('btnCtxLimitApply'),
     ctxLimitWarn: $('ctxLimitWarn'),
     ctxLimitErr: $('ctxLimitErr'),
+    contextModes: $('contextModes'),
+    ctxRecentControls: $('ctxRecentControls'),
+    ctxSelection: $('ctxSelection'),
+    ctxMessageStatus: $('ctxMessageStatus'),
+    ctxMessages: $('ctxMessages'),
+    btnUseSelection: $('btnUseSelection'),
     btnRefresh: $('btnRefresh'),
     draftDirtyTag: $('draftDirtyTag'),
     btnReadDraft: $('btnReadDraft'),
@@ -76,6 +83,7 @@
     offlineOsTabs: $('offlineOsTabs'),
     btnOsMac: $('btnOsMac'),
     btnOsWin: $('btnOsWin'),
+    btnOsLinux: $('btnOsLinux'),
     offlineStoreCmd: $('offlineStoreCmd'),
     versionBar: $('versionBar'),
     versionMsg: $('versionMsg'),
@@ -96,6 +104,7 @@
     btnOpenStrategyDirMenu: $('btnOpenStrategyDirMenu'),
     strategyFallbackNote: $('strategyFallbackNote'),
     modelCard: $('modelCard'),
+    modelDrawer: $('modelDrawer'),
     modelSummaryBtn: $('modelSummaryBtn'),
     modelSummaryText: $('modelSummaryText'),
     modelSummaryAction: $('modelSummaryAction'),
@@ -134,12 +143,33 @@
     return /\b(?:Chrome|CriOS|Safari|Firefox|FxiOS|Edg|EdgA|OPR)\//i.test(ua);
   }
 
-  const PANEL_VERSION = '0.7.4';
+  const hasSpace = typeof window.space !== 'undefined' && window.space;
+  const hostPlatform = String((hasSpace && (space.host?.platform || space.platform)) || '').toLowerCase();
+  const userAgent = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '';
+  const narrowTouch = typeof window.matchMedia === 'function'
+    && window.matchMedia('(max-width: 600px) and (hover: none) and (pointer: coarse)').matches;
+  const mobilePlatform = /^(mobile|ios|ipados|android|iphone|ipad|phone|tablet)$/.test(hostPlatform);
+  const desktopPlatform = /^(desktop|macos|darwin|windows|win32|linux)$/.test(hostPlatform);
+  const IS_MOBILE = mobilePlatform || (!desktopPlatform && (/Android|iPhone|iPad|iPod|Mobile\//i.test(userAgent)
+    || (narrowTouch && !/\bElectron\/|@mirasim\/desktop/i.test(userAgent))));
+  const TOUCH_LAYOUT = IS_MOBILE || narrowTouch;
+  const USE_GUIDE_DRAWER = TOUCH_LAYOUT && hasFn(el.quickGuideDrawer, 'showModal');
+
+  const PANEL_VERSION = '0.7.5';
   const WEB_TARGET_STORAGE_KEY = 'poteto_advisor_web_target_v1';
   const WEB_PINS_STORAGE_KEY = 'poteto_advisor_web_pins_v1';
   const MAX_WEB_PINS = 5;
   const IS_WINDOWS = detectWindowsPlatform();
-  const IS_WEB_SURFACE = detectWebSurface();
+  const IS_WEB_SURFACE = IS_MOBILE || hostPlatform === 'web' || (!desktopPlatform && detectWebSurface());
+  const CLIENT_SURFACE = IS_MOBILE ? 'phone' : IS_WEB_SURFACE ? 'web' : 'desktop';
+  const TARGET_CATEGORIES = {
+    recent: { button: 'btnTargetRecent', label: '最近对话' },
+    dm: { button: 'btnTargetDm', label: 'Bot / 私聊' },
+    group: { button: 'btnTargetGroup', label: '群聊' },
+    session: { button: 'btnTargetSession', label: '工作会话' },
+    general: { button: 'btnTargetGeneral', label: '大厅' },
+  };
+  const INSTALL_OS = IS_WINDOWS ? 'win' : (/Linux/i.test(hostPlatform + ' ' + userAgent) ? 'linux' : 'mac');
   const STORE_INSTALL_CMD_MAC = 'H=$(find ~/.mirasim/plugins/cache -path \'*poteto-advisor*/helper/install.mjs\' 2>/dev/null | sort -V | tail -n 1) && [ -n "$H" ] && ELECTRON_RUN_AS_NODE=1 /Applications/Mira.app/Contents/MacOS/Mira "$H"';
   const STORE_INSTALL_CMD_WIN = [
     '$h=(Get-ChildItem "$env:USERPROFILE\\.mirasim\\plugins\\cache" -Recurse -Filter install.mjs -ErrorAction SilentlyContinue',
@@ -148,6 +178,10 @@
     'if ($h) { try { $env:ELECTRON_RUN_AS_NODE=\'1\'; & "$env:LOCALAPPDATA\\Programs\\Mira\\Mira.exe" $h | Out-Host }',
     'finally { Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue } }',
   ].join(' ');
+  const STORE_INSTALL_CMD_LINUX = [
+    "H=$(find ~/.mirasim/plugins/cache -path '*poteto-advisor*/helper/install.mjs' 2>/dev/null | sort -V | tail -n 1)",
+    '[ -n "$H" ] && if command -v node >/dev/null; then node "$H"; else ELECTRON_RUN_AS_NODE=1 mira "$H"; fi',
+  ].join('\n');
   const AUTO_MODEL_VALUE = '__auto__';
   const LEGACY_SESSION_VALUE = '__session__';
   const DEFAULT_STRATEGY_ID = '土豆姐（默认）';
@@ -215,6 +249,7 @@
     webSelectedTarget: null,
     webPinnedTargetKeys: [],
     webTargetMenuOpen: false,
+    webTargetCategory: 'recent',
     webTargetSearch: '',
     lastWebTargetOptionsSig: '',
     lastWebQuickBarSig: '',
@@ -236,6 +271,8 @@
     includeContext: true,
     contextLimit: DEFAULT_CONTEXT_LIMIT,
     contextLimitByTarget: new Map(),
+    contextChoice: null,
+    contextPreview: null,
     ctxMenuOpen: false,
     busy: false,
     busyStartedAt: 0,
@@ -250,7 +287,7 @@
     crossSessionMsg: '',
     crossSessionTargetKey: '',
     offlineHelpOpen: false,
-    installOs: IS_WINDOWS ? 'win' : 'mac',
+    installOs: INSTALL_OS,
     guideOpen: false,
     guidePinned: false,
     guideLang: (typeof navigator !== 'undefined' && navigator && /^en\b/i.test(String(navigator.language || ''))) ? 'en' : 'zh',
@@ -281,8 +318,6 @@
     polling: false,
     writingComposer: false,
   };
-
-  const hasSpace = typeof window.space !== 'undefined' && window.space;
 
   function normText(s) {
     return String(s || '').replace(/\s+/g, ' ').trim();
@@ -643,10 +678,16 @@
   function showManualCopy(text) {
     if (!el.manualCopyBar || !el.manualCopyText) return;
     if (el.manualCopyHint) {
-      el.manualCopyHint.textContent = `自动复制失败，请手动全选下方内容按 ${IS_WINDOWS ? 'Ctrl+C' : 'Cmd+C'}`;
+      el.manualCopyHint.textContent = TOUCH_LAYOUT
+        ? '剪贴板不可用，请长按下方文字，选取后点「复制」'
+        : `自动复制失败，请手动全选下方内容按 ${INSTALL_OS === 'mac' ? 'Cmd+C' : 'Ctrl+C'}`;
     }
     el.manualCopyText.value = String(text || '');
     if (el.manualCopyBar.classList) el.manualCopyBar.classList.remove('hidden');
+    if (TOUCH_LAYOUT) {
+      el.manualCopyBar.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
     safeFocus(el.manualCopyText);
     if (hasFn(el.manualCopyText, 'select')) {
       try { el.manualCopyText.select(); } catch (_) { /* ignore select error */ }
@@ -678,7 +719,11 @@
   }
 
   function canUseNativeWebFill() {
-    return Boolean(IS_WEB_SURFACE && hasSpace && space.ui && hasFn(space.ui, 'fillComposer'));
+    if (!IS_WEB_SURFACE || !hasSpace || !hasFn(space.ui, 'fillComposer')) return false;
+    const bound = refreshSdkBound();
+    const b = effectiveBinding();
+    if (bound && b.source === 'web-pick') return b.kind === 'session' && b.targetId === state.sessionInfo?.sessionKey;
+    return !IS_MOBILE || bound;
   }
 
   function canFillComposer() {
@@ -797,7 +842,12 @@
 
   function applyWebTargets(payload) {
     if (!payload || typeof payload !== 'object' || !Array.isArray(payload.targets)) return;
-    state.webTargets = payload.targets;
+    const targets = payload.targets.filter((target) => target?.targetId
+      && Object.hasOwn(TARGET_CATEGORIES, target.kind) && target.kind !== 'recent');
+    const signature = JSON.stringify(targets);
+    if (signature === state.webTargetsSignature) return;
+    state.webTargetsSignature = signature;
+    state.webTargets = targets;
     if (state.webSelectedTarget && state.webSelectedTarget.targetId) {
       const fresh = state.webTargets.find((t) => (
         t && t.targetId === state.webSelectedTarget.targetId && t.kind === state.webSelectedTarget.kind
@@ -830,7 +880,7 @@
   function effectiveBinding() {
     if (IS_WEB_SURFACE) {
       const picked = state.webSelectedTarget;
-      if (picked && picked.kind && picked.kind !== 'none' && picked.targetId) {
+      if (state.helperOnline && picked && picked.kind && picked.kind !== 'none' && picked.targetId) {
         const label = KIND_LABELS[picked.kind] || '对话';
         const title = picked.title || picked.targetId || '已选对话';
         const composerKind = picked.kind === 'session'
@@ -888,7 +938,10 @@
 
     if (refreshSdkBound()) {
       const title = (state.sessionInfo && (state.sessionInfo.title || state.sessionInfo.agent)) || '当前工作会话';
-      const tid = (state.sessionInfo && state.sessionInfo.sessionKey) || title;
+      const tid = state.sessionInfo?.sessionKey || '';
+      const sdkTarget = IS_WEB_SURFACE && state.helperOnline
+        ? state.webTargets.find((target) => target.kind === 'session' && target.targetId === tid)
+        : null;
       return {
         kind: 'session',
         kindLabel: '会话',
@@ -898,9 +951,9 @@
         composerKind: '会话输入框',
         draftText: '',
         draftWhere: `会话 · ${title}`,
-        inheritedModel: null,
+        inheritedModel: sdkTarget?.inheritedModel || null,
         contextCount: null,
-        workdir: (state.sessionInfo && state.sessionInfo.workdir) || '',
+        workdir: sdkTarget?.workdir || (state.sessionInfo && state.sessionInfo.workdir) || '',
         isChat: false,
         source: 'sdk',
       };
@@ -964,6 +1017,10 @@
     return entry;
   }
 
+  function draftStorageKey(key) {
+    return IS_WEB_SURFACE ? `${key}.${CLIENT_SURFACE}` : key;
+  }
+
   async function storageGet(key) {
     if (!hasSpace || !space.storage) return null;
     try {
@@ -1001,7 +1058,7 @@
       count += 1;
       if (count >= 30) break;
     }
-    return storageSet('ui.drafts', out);
+    return storageSet(draftStorageKey('ui.drafts'), out);
   }
 
   async function persistUndoStore() {
@@ -1015,9 +1072,9 @@
       count += 1;
       if (count >= 20) break;
     }
-    await storageSet('undo.byTarget', out);
-    if (latest) return storageSet('undo.draft', latest);
-    return storageRemove('undo.draft');
+    await storageSet(draftStorageKey('undo.byTarget'), out);
+    if (latest) return storageSet(draftStorageKey('undo.draft'), latest);
+    return storageRemove(draftStorageKey('undo.draft'));
   }
 
   function getUndoForBinding(b) {
@@ -1097,11 +1154,10 @@
       if (changed) {
         state.lastHbSeq = seq;
         state.lastHbAt = at;
-        state.lastHbSeenLocalAt = now;
-      } else if (state.lastHbSeenLocalAt === 0 && at > 0 && Math.abs(now - at) < 120000) {
-        state.lastHbSeq = seq;
-        state.lastHbAt = at;
-        state.lastHbSeenLocalAt = now;
+        // The first record may be a cached heartbeat from a stopped host.
+        if (!IS_WEB_SURFACE || at === 0 || Math.abs(now - at) < HB_OFFLINE_MS) {
+          state.lastHbSeenLocalAt = now;
+        }
       }
       state.helperInfo = hb;
     }
@@ -1110,8 +1166,8 @@
   }
 
   function getStoreInstallCmd(osKey) {
-    const key = osKey || state.installOs || (IS_WINDOWS ? 'win' : 'mac');
-    return key === 'win' ? STORE_INSTALL_CMD_WIN : STORE_INSTALL_CMD_MAC;
+    const commands = { win: STORE_INSTALL_CMD_WIN, mac: STORE_INSTALL_CMD_MAC, linux: STORE_INSTALL_CMD_LINUX };
+    return commands[osKey || state.installOs] || STORE_INSTALL_CMD_MAC;
   }
 
   function clearGuideTimers() {
@@ -1156,12 +1212,17 @@
       if (el.btnQuickGuide.classList) el.btnQuickGuide.classList.toggle('is-active', next);
       setAttr(el.btnQuickGuide, 'aria-expanded', String(next));
     }
+    if (USE_GUIDE_DRAWER) {
+      if (next && !el.quickGuideDrawer.open) el.quickGuideDrawer.showModal();
+      if (!next && el.quickGuideDrawer.open) el.quickGuideDrawer.close();
+    }
     if (!next && opts.returnFocus) {
       safeFocus(el.btnQuickGuide);
     }
   }
 
   function scheduleQuickGuideShow() {
+    if (TOUCH_LAYOUT) return;
     if (state.guideHideTimer !== null) {
       clearTimeout(state.guideHideTimer);
       state.guideHideTimer = null;
@@ -1175,6 +1236,7 @@
   }
 
   function scheduleQuickGuideHide() {
+    if (TOUCH_LAYOUT) return;
     if (state.guideShowTimer !== null) {
       clearTimeout(state.guideShowTimer);
       state.guideShowTimer = null;
@@ -1189,10 +1251,12 @@
 
   function renderOfflineBar() {
     if (!el.offlineBar || !el.offlineBar.classList) return;
-    const show = Boolean(state.initialized && !state.helperOnline);
+    const show = Boolean(state.initialized && !state.helperOnline && (!IS_MOBILE || !canSessionSend()));
     el.offlineBar.classList.toggle('hidden', !show);
     if (IS_WEB_SURFACE) {
-      if (show && el.offlineMsg) {
+      if (show && el.offlineMsg && IS_MOBILE) {
+        el.offlineMsg.textContent = '请在工作会话旁打开土豆参谋，即可使用手机基础模式。';
+      } else if (show && el.offlineMsg) {
         el.offlineMsg.textContent = canSessionSend()
           ? '网页端基础模式：已隔离桌面端本机助手（仅绑定桌面端主窗口），防止错绑会话或误回填；当前可走工作会话 + 一键复制，如需自动抓框与回填请使用 Mira 桌面端。'
           : '网页端已隔离桌面端本机助手（仅绑定桌面端主窗口），防止错绑会话或误回填；在工作会话旁打开可用基础模式，如需自动抓框与一键回填请使用 Mira 桌面端。';
@@ -1205,23 +1269,22 @@
     }
     if (show && el.offlineMsg) {
       el.offlineMsg.textContent = canSessionSend()
-        ? '基础功能开箱即用（走当前工作会话 + 一键复制）；如需自动抓框、一键回填与抽屉切模型，请安装本机助手（支持 macOS / Windows 开机自启）。'
-        : '本机助手未连接：在工作会话旁打开即可开箱使用基础功能；如需私聊/群聊、自动抓框、一键回填与抽屉切模型，请安装本机助手（支持 macOS / Windows 开机自启）。';
+        ? '基础功能开箱即用（走当前工作会话 + 一键复制）；如需自动抓框、一键回填与抽屉切模型，请安装本机助手（支持 macOS / Windows / Linux 登录自启）。'
+        : '本机助手未连接：在工作会话旁打开即可开箱使用基础功能；如需私聊/群聊、自动抓框、一键回填与抽屉切模型，请安装本机助手（支持 macOS / Windows / Linux 登录自启）。';
     }
-    const osKey = state.installOs === 'win' ? 'win' : 'mac';
+    const osKey = state.installOs;
     const activeCmd = getStoreInstallCmd(osKey);
     if (el.offlineCmdTitle) {
       el.offlineCmdTitle.textContent = osKey === 'win'
         ? '商店用户一键安装（Windows PowerShell，复用 Mira 内置 Node）：'
-        : '商店用户一键安装（macOS 终端，复用 Mira 内置 Node）：';
+        : osKey === 'linux'
+          ? '商店用户一键安装（Linux 终端，使用 Node 22+ 或 Mira 内置 Node）：'
+          : '商店用户一键安装（macOS 终端，复用 Mira 内置 Node）：';
     }
-    if (el.btnOsMac && el.btnOsMac.classList) {
-      el.btnOsMac.classList.toggle('active', osKey === 'mac');
-      setAttr(el.btnOsMac, 'aria-selected', String(osKey === 'mac'));
-    }
-    if (el.btnOsWin && el.btnOsWin.classList) {
-      el.btnOsWin.classList.toggle('active', osKey === 'win');
-      setAttr(el.btnOsWin, 'aria-selected', String(osKey === 'win'));
+    for (const [key, button] of [['mac', el.btnOsMac], ['win', el.btnOsWin], ['linux', el.btnOsLinux]]) {
+      if (!button || !button.classList) continue;
+      button.classList.toggle('active', osKey === key);
+      setAttr(button, 'aria-selected', String(osKey === key));
     }
     if (el.offlineStoreCmd && el.offlineStoreCmd.textContent !== activeCmd) {
       el.offlineStoreCmd.textContent = activeCmd;
@@ -1312,12 +1375,108 @@
     if (el.ctxLimitWarn.classList) el.ctxLimitWarn.classList.toggle('hidden', !show);
   }
 
+  function supportsContextModes() {
+    return Boolean(state.helperOnline && state.helperInfo?.contextSelection);
+  }
+
+  function currentContextMode(b) {
+    if (IS_MOBILE && !state.helperOnline) return 'recent';
+    if (supportsContextModes() && state.contextChoice?.targetKey === b.targetKey) return state.contextChoice.mode;
+    return state.includeContext ? 'recent' : 'draft';
+  }
+
+  function renderContextSelection() {
+    const preview = state.contextPreview;
+    const selected = state.contextChoice?.ids || new Set();
+    const messages = preview?.messages || [];
+    el.ctxMessageStatus.textContent = preview?.error || (preview?.loading
+      ? '正在读取当前对话…'
+      : messages.length ? `已选 ${selected.size} 条 · 列表最多 ${MAX_CONTEXT_LIMIT} 条` : '当前对话暂无可选消息');
+    el.btnUseSelection.disabled = !selected.size || Boolean(preview?.loading || preview?.error);
+    for (const input of el.ctxMessages.querySelectorAll('[data-message-id]')) {
+      input.checked = selected.has(input.dataset.messageId);
+    }
+  }
+
+  async function loadContextMessages(b) {
+    const preview = { loading: true, messages: [] };
+    state.contextPreview = preview;
+    el.ctxMessages.innerHTML = '';
+    renderContextSelection();
+    try {
+      const result = await helperCall('contextMessages', { binding: { kind: b.kind, targetId: b.targetId } }, 12000, {
+        shouldStop: () => state.contextPreview !== preview || !state.helperOnline,
+      });
+      if (state.contextPreview !== preview || effectiveBinding().targetKey !== b.targetKey) return;
+      if (result?.targetId !== b.targetId || result.kind !== b.kind || !Array.isArray(result.messages)) {
+        throw new Error('当前对话发生变化，请刷新消息列表');
+      }
+      preview.messages = result.messages.slice(-MAX_CONTEXT_LIMIT);
+      const ids = state.contextChoice.ids;
+      const available = new Set(preview.messages.map((message) => message.id).filter(Boolean));
+      for (const id of ids) if (!available.has(id)) ids.delete(id);
+      el.ctxMessages.innerHTML = preview.messages.map((message) => `
+        <label class="ctx-message">
+          <input type="checkbox" data-message-id="${esc(message.id)}" ${message.id ? '' : 'disabled'}>
+          <span><strong>${esc([message.sequence, message.role, message.who, message.time].filter(Boolean).join(' · '))}</strong>
+          <span class="ctx-message-preview">${esc(message.preview)}</span></span>
+        </label>`).join('');
+      el.ctxMessages.querySelectorAll('[data-message-id]').forEach((input) => {
+        input.addEventListener('change', () => {
+          if (!input.dataset.messageId || state.contextPreview !== preview) return;
+          if (input.checked) ids.add(input.dataset.messageId);
+          else ids.delete(input.dataset.messageId);
+          renderContextSelection();
+          renderBindingBar();
+        });
+      });
+    } catch (error) {
+      if (state.contextPreview === preview && error.code !== 'cancelled') preview.error = error.message || '读取消息失败，请刷新重试';
+    } finally {
+      if (state.contextPreview === preview) {
+        preview.loading = false;
+        renderContextSelection();
+        renderBindingBar();
+      }
+    }
+  }
+
+  function chooseContextMode(mode) {
+    const b = effectiveBinding();
+    if (!supportsContextModes() || (!b.targetId && mode === 'selected')) return;
+    const prior = state.contextChoice;
+    state.contextChoice = { targetKey: b.targetKey, mode, ids: prior?.targetKey === b.targetKey ? prior.ids : new Set() };
+    state.includeContext = mode !== 'draft';
+    if (mode === 'selected') {
+      loadContextMessages(b);
+    } else {
+      state.contextPreview = null;
+      if (mode === 'draft') setCtxMenuOpen(false, { returnFocus: true });
+    }
+    setCtxLimitError('');
+    renderBindingBar();
+    savePrefs();
+  }
+
   function renderCtxLimitMenu(b, limit) {
+    const category = TARGET_CATEGORIES[b.kind]?.label || b.kindLabel;
+    $('ctxSourceLabel').textContent = b.title ? [category, b.title].filter(Boolean).join(' · ') : '当前未选对话';
+    const mode = currentContextMode(b);
+    el.contextModes.classList.toggle('hidden', !supportsContextModes());
+    el.ctxRecentControls.classList.toggle('hidden', supportsContextModes() && mode !== 'recent');
+    el.ctxSelection.classList.toggle('hidden', mode !== 'selected');
+    $('btnContextSelected').disabled = !b.targetId;
+    $('btnContextAll').disabled = !b.targetId;
+    for (const [kind, id] of Object.entries({ recent: 'btnContextRecent', all: 'btnContextAll', selected: 'btnContextSelected', draft: 'btnContextDraft' })) {
+      const button = $(id);
+      button.classList.toggle('active', kind === mode);
+      setAttr(button, 'aria-pressed', String(kind === mode));
+    }
     if (el.ctxLimitMeta) {
       if (typeof b.contextCount === 'number') {
         el.ctxLimitMeta.textContent = b.contextCount === 0
           ? '本会话暂无消息'
-          : `本会话共 ${b.contextCount} 条`;
+          : b.contextCount === MAX_CONTEXT_LIMIT ? `最多读取 ${MAX_CONTEXT_LIMIT} 条` : `本会话共 ${b.contextCount} 条`;
       } else {
         el.ctxLimitMeta.textContent = '仅记住本会话';
       }
@@ -1333,12 +1492,18 @@
       el.ctxLimitInput.value = String(limit);
     }
     const rawVal = el.ctxLimitInput && inputFocused ? Number(el.ctxLimitInput.value) : limit;
-    updateCtxLimitWarn(Number.isFinite(rawVal) && rawVal > 0 ? rawVal : limit);
+    updateCtxLimitWarn(mode === 'recent' ? (Number.isFinite(rawVal) && rawVal > 0 ? rawVal : limit) : null);
+    if (mode === 'all') {
+      el.ctxLimitWarn.textContent = `最多带入最近 ${MAX_CONTEXT_LIMIT} 条，每条正文最多 420 字。条数越多耗时与额度越高。`;
+      el.ctxLimitWarn.classList.remove('hidden');
+    }
   }
 
   function setCtxMenuOpen(open, opts = {}) {
     const next = Boolean(open);
+    if (next && IS_MOBILE && !state.helperOnline) return;
     state.ctxMenuOpen = next;
+    if (next && TOUCH_LAYOUT && state.modelDrawerOpen) setModelDrawerOpen(false);
     if (next && state.strategyMenuOpen) setStrategyMenuOpen(false);
     if (next && state.guideOpen) setQuickGuideOpen(false);
     if (next && state.webTargetMenuOpen) setWebTargetMenuOpen(false);
@@ -1352,16 +1517,19 @@
       const b = effectiveBinding();
       const limit = getContextLimitForBinding(b);
       if (el.ctxLimitInput) el.ctxLimitInput.value = String(limit);
-      renderWebQuickBar();
-    renderCtxLimitMenu(b, limit);
-    } else if (opts.returnFocus) {
-      safeFocus(el.btnCtxLimit);
+      renderCtxLimitMenu(b, limit);
+      if (currentContextMode(b) === 'selected') loadContextMessages(b);
+      if (TOUCH_LAYOUT) safeFocus($('btnCloseContext'));
+    } else {
+      state.contextPreview = null;
+      if (opts.returnFocus) safeFocus(el.btnCtxLimit);
     }
   }
 
   function applyContextLimitChoice(nextLimit, { fromCustom = false, clampedDir = '' } = {}) {
     const b = effectiveBinding();
     const val = setContextLimitForBinding(b, nextLimit);
+    state.contextChoice = null;
     state.includeContext = true;
     setCtxLimitError('');
     setCtxMenuOpen(false, { returnFocus: true });
@@ -1382,6 +1550,7 @@
   function setWebTargetMenuOpen(open, opts = {}) {
     const next = Boolean(open && IS_WEB_SURFACE && state.helperOnline);
     state.webTargetMenuOpen = next;
+    if (next && TOUCH_LAYOUT && state.modelDrawerOpen) setModelDrawerOpen(false);
     if (next && state.ctxMenuOpen) setCtxMenuOpen(false);
     if (next && state.strategyMenuOpen) setStrategyMenuOpen(false);
     if (next && state.guideOpen) setQuickGuideOpen(false);
@@ -1393,8 +1562,11 @@
     }
     setAttr(el.btnWebTargetTrigger, 'aria-expanded', String(next));
     if (next) {
-      renderWebTargetMenu();
-      safeFocus(el.webTargetSearch);
+      const kind = effectiveBinding().kind;
+      const availableKinds = new Set(state.webTargets.map((target) => target.kind));
+      const category = [kind, 'session', 'dm', 'group', 'general'].find((candidate) => availableKinds.has(candidate)) || 'recent';
+      selectTargetCategory(category);
+      safeFocus(TOUCH_LAYOUT ? $('btnCloseTarget') : el.webTargetSearch);
       if (!state.webTargets.length && state.helperOnline) {
         helperCall('listTargets', {}, 6000)
           .then((res) => { if (res && Array.isArray(res.targets)) applyWebTargets(res); })
@@ -1422,7 +1594,7 @@
 
   function renderWebQuickBar() {
     if (!el.webQuickBar) return;
-    const show = Boolean(IS_WEB_SURFACE && state.helperOnline && state.webTargets.length > 0);
+    const show = Boolean(IS_WEB_SURFACE && !TOUCH_LAYOUT && state.helperOnline && state.webTargets.length > 0);
     if (el.webQuickBar.classList) el.webQuickBar.classList.toggle('hidden', !show);
     if (!show) {
       state.lastWebQuickBarSig = '';
@@ -1456,121 +1628,105 @@
     }
   }
 
+  function selectTargetCategory(kind) {
+    state.webTargetCategory = kind;
+    state.webTargetSearch = '';
+    el.webTargetSearch.value = '';
+    for (const [key, category] of Object.entries(TARGET_CATEGORIES)) {
+      setAttr($(category.button), 'aria-pressed', String(key === kind));
+    }
+    el.webTargetSearch.placeholder = `搜索${TARGET_CATEGORIES[kind].label}`;
+    renderWebTargetMenu();
+    el.webTargetOptions.scrollTop = 0;
+  }
+
   function renderWebTargetMenu() {
-    if (!el.webTargetOptions) return;
-    const all = Array.isArray(state.webTargets) ? state.webTargets : [];
-    const q = String(state.webTargetSearch || '').trim().toLowerCase();
-    const pinSet = new Set(Array.isArray(state.webPinnedTargetKeys) ? state.webPinnedTargetKeys : []);
-    const sortByRecency = (list) => [...list].sort((a, b) => (
-      ((Number(b.lastActiveAt) || 0) - (Number(a.lastActiveAt) || 0))
-      || ((Number(b.lastSeq) || 0) - (Number(a.lastSeq) || 0))
-    ));
+    const all = state.webTargets;
+    const kind = state.webTargetCategory;
+    const q = state.webTargetSearch.trim().toLowerCase();
+    const pinned = new Set(state.webPinnedTargetKeys);
+    const current = effectiveBinding().targetKey;
+    const items = kind === 'recent'
+      ? getWebQuickTargets(5).map(({ target }) => target)
+      : all.filter((target) => target.kind === kind).sort((a, b) => (
+          Number(b.lastActiveAt || 0) - Number(a.lastActiveAt || 0)
+          || Number(b.lastSeq || 0) - Number(a.lastSeq || 0)
+        ));
+    const visible = items.filter((target) => {
+      const label = KIND_LABELS[target.kind] || '';
+      return `${label} ${target.title || ''} ${target.targetId} ${target.agent || ''}`.toLowerCase().includes(q);
+    });
+    const signature = JSON.stringify([kind, q, current, all.length, visible.map((target) => [
+      target.kind, target.targetId, target.title, pinned.has(`${target.kind}:${target.targetId}`),
+    ])]);
+    if (signature === state.lastWebTargetOptionsSig) return;
+    state.lastWebTargetOptionsSig = signature;
 
-    const cur = state.webSelectedTarget;
-    const curKey = cur && cur.targetId ? `${cur.kind}:${cur.targetId}` : '';
-
-    let sections = [];
-    if (q) {
-      const filtered = all.filter((t) => {
-        if (!t) return false;
-        const kLabel = KIND_LABELS[t.kind] || '';
-        const hay = `${kLabel} ${t.title || ''} ${t.targetId || ''} ${t.agent || ''} ${t.workdir || ''}`.toLowerCase();
-        return hay.includes(q);
-      });
-      if (filtered.length) sections = [{ label: '', items: sortByRecency(filtered) }];
-    } else {
-      const recentItems = getWebQuickTargets(5).map((it) => it.target);
-      const dmItems = sortByRecency(all.filter((t) => t && t.kind === 'dm'));
-      const grpItems = sortByRecency(all.filter((t) => t && (t.kind === 'group' || t.kind === 'general')));
-      const sessItems = sortByRecency(all.filter((t) => t && t.kind === 'session'));
-      if (recentItems.length) sections.push({ label: '最近活跃', items: recentItems });
-      if (dmItems.length) sections.push({ label: '私聊 / Bot', items: dmItems });
-      if (grpItems.length) sections.push({ label: '群聊 / 频道', items: grpItems });
-      if (sessItems.length) sections.push({ label: '工作会话', items: sessItems });
-    }
-
-    const sig = !all.length
-      ? 'empty'
-      : !sections.length
-        ? `nomatch:${q}`
-        : sections.map((sec) => (
-          sec.label + '>' + sec.items.map((t) => {
-            const k = `${t.kind}:${t.targetId}`;
-            return `${k}:${t.title}:${k === curKey ? 1 : 0}:${pinSet.has(k) ? 1 : 0}`;
-          }).join(',')
-        )).join('|');
-    if (sig === state.lastWebTargetOptionsSig) return;
-    state.lastWebTargetOptionsSig = sig;
-
-    if (!all.length) {
-      el.webTargetOptions.innerHTML = '<div class="web-target-empty">正在加载对话列表…</div>';
-      return;
-    }
-    if (!sections.length) {
-      el.webTargetOptions.innerHTML = '<div class="web-target-empty">未找到匹配的对话</div>';
+    if (!visible.length) {
+      const message = !all.length ? '正在加载对话列表…' : q ? '当前分类没有匹配结果' : '当前分类暂无对话';
+      el.webTargetOptions.innerHTML = `<div class="web-target-empty" role="status">${message}</div>`;
       return;
     }
 
-    const renderOpt = (t) => {
-      const tKey = `${t.kind}:${t.targetId}`;
-      const isAct = tKey === curKey;
-      const isPinned = pinSet.has(tKey);
-      const kLabel = KIND_LABELS[t.kind] || '对话';
-      const pinTitle = isPinned ? '取消置顶' : '置顶到快捷栏';
+    el.webTargetOptions.innerHTML = visible.map((target) => {
+      const key = `${target.kind}:${target.targetId}`;
+      const isCurrent = key === current;
+      const isPinned = pinned.has(key);
+      const title = target.title || target.targetId;
+      const pinLabel = isPinned ? '取消置顶' : '置顶';
+      const badge = kind === 'recent'
+        ? `<span class="web-target-badge" data-kind="${esc(target.kind)}">${esc(KIND_LABELS[target.kind] || '对话')}</span>` : '';
       return `
-        <div class="web-target-opt${isAct ? ' active' : ''}" role="option" aria-selected="${isAct}" data-web-target-key="${esc(tKey)}">
-          <span class="web-target-opt-main">
-            <span class="web-target-badge" data-kind="${esc(t.kind)}">${esc(kLabel)}</span>
-            <span class="web-target-title">${esc(t.title || t.targetId)}</span>
-          </span>
-          <span class="web-target-opt-right">
-            <button type="button" class="web-target-pin-btn${isPinned ? ' is-pinned' : ''}" data-web-pin="${esc(tKey)}" title="${esc(pinTitle)}" aria-label="${esc(pinTitle)}">${isPinned ? '★' : '☆'}</button>
-            <span class="web-target-check">${isAct ? '✓' : ''}</span>
-          </span>
-        </div>
-      `;
-    };
+        <div class="web-target-opt${isCurrent ? ' active' : ''}">
+          <button class="web-target-opt-main" type="button" aria-pressed="${isCurrent}" data-web-target-key="${esc(key)}">
+            ${badge}<span class="web-target-title">${esc(title)}</span>
+            ${isCurrent ? '<span class="web-target-check" aria-hidden="true">✓</span>' : ''}
+          </button>
+          <button class="web-target-pin-btn${isPinned ? ' is-pinned' : ''}" type="button" data-web-pin="${esc(key)}"
+            title="${pinLabel}" aria-label="${pinLabel} ${esc(title)}">${isPinned ? '★' : '☆'}</button>
+        </div>`;
+    }).join('');
 
-    el.webTargetOptions.innerHTML = sections.map((sec) => (
-      (sec.label ? `<div class="web-target-group">${esc(sec.label)}</div>` : '')
-      + sec.items.map(renderOpt).join('')
-    )).join('');
-
-    if (hasFn(el.webTargetOptions, 'querySelectorAll')) {
-      el.webTargetOptions.querySelectorAll('[data-web-pin]').forEach((pinBtn) => {
-        pinBtn.addEventListener('click', (e) => {
-          if (e && hasFn(e, 'stopPropagation')) e.stopPropagation();
-          const pinKey = (pinBtn && pinBtn.dataset && pinBtn.dataset.webPin) || '';
-          if (pinKey) toggleWebTargetPin(pinKey);
-        });
+    el.webTargetOptions.querySelectorAll('[data-web-pin]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const key = button.dataset.webPin;
+        toggleWebTargetPin(key);
+        const refreshed = Array.from(el.webTargetOptions.querySelectorAll('[data-web-pin]')).find((item) => item.dataset.webPin === key);
+        safeFocus(refreshed);
       });
-      el.webTargetOptions.querySelectorAll('[data-web-target-key]').forEach((row) => {
-        row.addEventListener('click', () => {
-          const pickedKey = (row && row.dataset && row.dataset.webTargetKey) || '';
-          const match = all.find((t) => t && `${t.kind}:${t.targetId}` === pickedKey);
-          if (match) selectWebTarget(match, { closeMenu: true, returnFocus: true });
-        });
+    });
+    el.webTargetOptions.querySelectorAll('[data-web-target-key]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const selected = visible.find((target) => `${target.kind}:${target.targetId}` === button.dataset.webTargetKey);
+        if (selected) selectWebTarget(selected, { closeMenu: true, returnFocus: true });
       });
-    }
+    });
   }
 
   function renderBindingBar() {
     const b = effectiveBinding();
     const limit = getContextLimitForBinding(b);
     state.contextLimit = limit;
+    const contextMode = currentContextMode(b);
+    el.ctxPicker.classList.toggle('hidden', IS_MOBILE && !state.helperOnline);
+    el.ctxPicker.classList.toggle('with-context-modes', supportsContextModes());
 
     if (el.bindingBar && el.bindingBar.dataset) el.bindingBar.dataset.kind = b.kind;
     if (el.btnReadDraft && el.btnReadDraft.classList) {
       el.btnReadDraft.classList.toggle('hidden', IS_WEB_SURFACE);
     }
     const showWebPicker = Boolean(IS_WEB_SURFACE && state.helperOnline);
+    const targetCategory = TARGET_CATEGORIES[b.kind]?.label || '上下文来源';
+    $('mobileTargetKind').textContent = targetCategory;
+    $('mobileTargetName').textContent = b.title || '选对话';
+    setAttr(el.btnWebTargetTrigger, 'aria-label', b.title ? `选对话，当前${targetCategory}：${b.title}` : '选对话');
     if (el.btnWebTargetTrigger && el.btnWebTargetTrigger.classList) {
       el.btnWebTargetTrigger.classList.toggle('hidden', !showWebPicker);
     }
     if (el.bindTargetWrap && el.bindTargetWrap.classList) {
       el.bindTargetWrap.classList.toggle('is-web-picker', showWebPicker);
     }
-    if (el.ctxToggle) el.ctxToggle.checked = state.includeContext;
+    if (el.ctxToggle) el.ctxToggle.checked = contextMode !== 'draft';
     if (el.ctxToggleWrap && el.ctxToggleWrap.classList) {
       el.ctxToggleWrap.classList.toggle('active', state.includeContext);
       el.ctxToggleWrap.classList.toggle('is-high', state.includeContext && limit > CONTEXT_LIMIT_WARN_THRESHOLD);
@@ -1578,7 +1734,7 @@
 
     if (IS_WEB_SURFACE) {
       if (b.kind !== 'none') {
-        const suffix = b.source === 'sdk' ? '（基础模式）' : '';
+        const suffix = b.source === 'sdk' && !state.helperOnline ? '（基础模式）' : '';
         const caret = state.helperOnline ? ' ▾' : '';
         el.bindText.textContent = `${b.kindLabel} · ${b.title}${suffix}${caret}`;
         el.bindText.title = state.helperOnline
@@ -1587,13 +1743,13 @@
       } else {
         el.bindText.textContent = state.helperOnline
           ? '点此选择当前对话 ▾'
-          : '网页端模式 · 不跟随桌面端焦点';
+          : '在工作会话旁打开即可使用基础模式';
         el.bindText.title = state.helperOnline
           ? '点此手动选择当前网页端对话（已隔离桌面端焦点与输入框）'
           : '本机助手未连接；启动本机助手或在工作会话旁打开即可使用';
       }
     } else if (b.kind !== 'none') {
-      const suffix = b.source === 'sdk' ? '（基础模式）' : '';
+      const suffix = b.source === 'sdk' && !state.helperOnline ? '（基础模式）' : '';
       el.bindText.textContent = `${b.kindLabel} · ${b.title}${suffix}`;
       el.bindText.title = b.source === 'sdk'
         ? `当前已通过基础模式绑定工作会话「${b.title}」`
@@ -1607,8 +1763,12 @@
     }
 
     if (el.ctxToggleLabel) {
-      if (!state.includeContext) {
-        el.ctxToggleLabel.textContent = '不带上文';
+      if (contextMode === 'draft') {
+        el.ctxToggleLabel.textContent = '仅草稿';
+      } else if (contextMode === 'all') {
+        el.ctxToggleLabel.textContent = '全部上下文';
+      } else if (contextMode === 'selected') {
+        el.ctxToggleLabel.textContent = `已选 ${state.contextChoice.ids.size} 条`;
       } else if (b.contextCount === 0) {
         el.ctxToggleLabel.textContent = '暂无上文';
       } else if (typeof b.contextCount === 'number' && b.contextCount > 0 && b.contextCount < limit) {
@@ -1625,7 +1785,7 @@
             ? '当前会话暂无历史消息'
             : `当前会话共 ${b.contextCount} 条，实际带入 ${Math.min(b.contextCount, limit)} 条`)
         : `上限 ${limit} 条`;
-      el.btnCtxLimit.title = `调整本会话带入上文条数：${countNote}（仅记住当前会话，切到新会话默认回 10 条）${warnSuffix}`;
+      el.btnCtxLimit.title = `选择本会话上下文范围：${countNote}（仅记住当前会话，切到新会话默认回 10 条）${warnSuffix}`;
     }
 
     renderWebQuickBar();
@@ -1759,7 +1919,11 @@
 
   function handleTargetSwitch(b, prevTargetKey) {
     setError('');
-    if (state.ctxMenuOpen) setCtxMenuOpen(false);
+    if (state.ctxMenuOpen) setCtxMenuOpen(false, { returnFocus: true });
+    if (state.contextChoice && state.contextChoice.targetKey !== b.targetKey) {
+      state.includeContext = true;
+      state.contextChoice = null;
+    }
     if (state.webTargetMenuOpen) setWebTargetMenuOpen(false);
     state.contextLimit = getContextLimitForBinding(b);
     state.undoConflict = null;
@@ -1787,7 +1951,7 @@
     if (!hasSpace) throw new Error('未连接到 Mira 插件运行环境');
     const shouldStop = opts && typeof opts.shouldStop === 'function' ? opts.shouldStop : null;
     const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
-    await storageSet('q.' + id, { op, args: args || {}, at: Date.now() });
+    await storageSet('q.' + id, { op, args: { ...args, ...(IS_WEB_SURFACE ? { clientSurface: CLIENT_SURFACE } : {}) }, at: Date.now() });
     const deadline = Date.now() + (timeoutMs || 15000);
     while (Date.now() < deadline) {
       if (shouldStop && shouldStop()) {
@@ -1833,6 +1997,11 @@
       }
     } catch (_) { /* fallback below */ }
 
+    if (TOUCH_LAYOUT) {
+      showManualCopy(val);
+      return { ok: false };
+    }
+
     let ok = false;
     if (typeof document !== 'undefined' && hasFn(document, 'createElement') && document.body && hasFn(document.body, 'appendChild')) {
       const ta = document.createElement('textarea');
@@ -1861,7 +2030,17 @@
   }
 
   function renderHelperStatus() {
-    if (IS_WEB_SURFACE) {
+    if (IS_MOBILE) {
+      el.app.classList.toggle('mobile-basic', !state.helperOnline);
+      el.helperPill.className = state.helperOnline ? 'status-dot status-online' : 'status-dot status-basic';
+      el.helperPill.textContent = state.helperOnline ? '主机中继在线' : '手机基础';
+      el.helperPill.title = state.helperOnline ? '使用主机的对话上文、策略与模型' : '使用当前工作会话';
+      if (!state.helperOnline) {
+        if (state.ctxMenuOpen) setCtxMenuOpen(false);
+        if (state.strategyMenuOpen) setStrategyMenuOpen(false);
+        state.modelDrawerOpen = false;
+      }
+    } else if (IS_WEB_SURFACE) {
       if (state.helperOnline) {
         el.helperPill.className = 'status-dot status-online';
         el.helperPill.textContent = '网页在线';
@@ -2130,6 +2309,7 @@
     el.modelSummaryAction.textContent = state.modelDrawerOpen ? '收起' : '切换';
     if (el.modelCard && el.modelCard.classList) el.modelCard.classList.toggle('is-open', state.modelDrawerOpen);
     setAttr(el.modelSummaryBtn, 'aria-expanded', String(state.modelDrawerOpen));
+    el.modelDrawer.inert = !state.modelDrawerOpen;
 
     el.modelModeTabs.querySelectorAll('[data-mode]').forEach((btn) => {
       if (btn && btn.dataset) btn.classList.toggle('active', btn.dataset.mode === cfg.mode);
@@ -2376,7 +2556,7 @@
       }
     }
 
-    const drafts = await storageGet('ui.drafts');
+    const drafts = await storageGet(draftStorageKey('ui.drafts'));
     if (drafts && typeof drafts === 'object') {
       for (const [k, v] of Object.entries(drafts)) {
         if (!v || typeof v !== 'object') continue;
@@ -2390,13 +2570,13 @@
       }
     }
 
-    const undoMap = await storageGet('undo.byTarget');
+    const undoMap = await storageGet(draftStorageKey('undo.byTarget'));
     if (undoMap && typeof undoMap === 'object') {
       for (const [k, rec] of Object.entries(undoMap)) {
         if (rec && typeof rec.text === 'string') state.undoByTarget.set(k, rec);
       }
     }
-    const undo = await storageGet('undo.draft');
+    const undo = await storageGet(draftStorageKey('undo.draft'));
     if (undo && typeof undo.text === 'string') {
       const uKey = undo.targetKey || (undo.targetId ? `id:${undo.targetId}` : 'none');
       if (!state.undoByTarget.has(uKey)) state.undoByTarget.set(uKey, undo);
@@ -2421,6 +2601,9 @@
 
   function applyStrategyCatalog(payload) {
     if (!payload || typeof payload !== 'object') return;
+    const signature = JSON.stringify([payload.dir, payload.defaultId, payload.strategies]);
+    if (signature === state.strategySignature) return;
+    state.strategySignature = signature;
     if (typeof payload.dir === 'string' && payload.dir.trim()) {
       state.strategyDir = payload.dir.trim();
     }
@@ -2443,12 +2626,14 @@
     if (el.strategyOptions && hasFn(el.strategyOptions, 'querySelectorAll')) {
       items.push(...Array.from(el.strategyOptions.querySelectorAll('[data-strategy-id]')));
     }
-    if (el.btnOpenStrategyDirMenu) items.push(el.btnOpenStrategyDirMenu);
+    if (!IS_WEB_SURFACE && el.btnOpenStrategyDirMenu) items.push(el.btnOpenStrategyDirMenu);
     return items;
   }
 
   function setStrategyMenuOpen(open, opts) {
     state.strategyMenuOpen = Boolean(open);
+    if (state.strategyMenuOpen && TOUCH_LAYOUT && state.modelDrawerOpen) setModelDrawerOpen(false);
+    if (state.strategyMenuOpen && state.ctxMenuOpen) setCtxMenuOpen(false);
     if (state.strategyMenuOpen && state.guideOpen) setQuickGuideOpen(false);
     if (state.strategyMenuOpen && state.webTargetMenuOpen) setWebTargetMenuOpen(false);
     if (el.strategyPicker && el.strategyPicker.classList) {
@@ -2458,7 +2643,9 @@
       el.strategyMenu.classList.toggle('hidden', !state.strategyMenuOpen);
     }
     setAttr(el.btnStrategyTrigger, 'aria-expanded', String(state.strategyMenuOpen));
-    if (state.strategyMenuOpen && opts && opts.focusActive) {
+    if (state.strategyMenuOpen && TOUCH_LAYOUT) {
+      safeFocus($('btnCloseStrategy'));
+    } else if (state.strategyMenuOpen && opts && opts.focusActive) {
       const items = getStrategyMenuItems();
       const activeBtn = items.find((node) => node.classList && node.classList.contains('active')) || items[0];
       safeFocus(activeBtn);
@@ -2534,13 +2721,14 @@
 
   async function openStrategyDirectory() {
     setStrategyMenuOpen(false, { returnFocus: true });
+    if (IS_WEB_SURFACE) return;
     if (!state.helperOnline) {
       setError(`本机助手未连接，请手动打开目录：${state.strategyDir}`, 'info');
       return;
     }
     try {
       const r = await helperCall('openStrategyDir', {}, 8000);
-      const fmName = IS_WINDOWS ? '文件资源管理器' : 'Finder';
+      const fmName = IS_WINDOWS ? '文件资源管理器' : state.helperInfo?.platform === 'linux' ? '文件管理器' : 'Finder';
       toast(`已在 ${fmName} 打开策略目录（改完 .md 直接点按钮即生效）`);
       if (r && r.dir) state.strategyDir = r.dir;
     } catch (e) {
@@ -2583,28 +2771,33 @@
     if (!hasSpace || state.polling) return;
     if (!forceCatalog && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     state.polling = true;
-    const wantCatalog = Boolean(forceCatalog || !state.catalog || pollTick % 30 === 0);
+    const wantCatalog = Boolean(forceCatalog || pollTick % 30 === 0 || (state.helperOnline && !state.catalog));
     pollTick += 1;
     try {
       let data = {};
-      const keys = ['helper.hb', 'helper.context', 'helper.strategies', 'latest.result', 'undo.draft', 'helper.targets'];
-      if (wantCatalog) keys.splice(1, 0, 'helper.catalog');
+      const keys = ['helper.hb', 'helper.strategies', 'latest.result', 'helper.targets'];
+      if (!IS_WEB_SURFACE) keys.push('helper.context', 'undo.draft');
+      if (wantCatalog) keys.push('helper.catalog');
       try {
-        data = await space.fn('pull', { keys });
+        data = await space.fn('pull', { keys }) || {};
+        for (const key of keys) {
+          const value = data[key];
+          if (value && typeof value === 'object' && 'value' in value) data[key] = value.value;
+        }
       } catch (_) {
-        data = {
-          'helper.hb': await storageGet('helper.hb'),
-          'helper.catalog': wantCatalog ? await storageGet('helper.catalog') : undefined,
-          'helper.context': await storageGet('helper.context'),
-          'helper.strategies': await storageGet('helper.strategies'),
-          'latest.result': await storageGet('latest.result'),
-          'undo.draft': await storageGet('undo.draft'),
-          'helper.targets': await storageGet('helper.targets'),
-        };
+        for (const key of keys) data[key] = await storageGet(key);
       }
 
       const wasOnline = state.helperOnline;
       updateHeartbeatStatus(data['helper.hb']);
+      if (IS_MOBILE && wasOnline && !state.helperOnline) {
+        if (state.pendingRequest?.direct) {
+          state.pendingRequest.cancelled = true;
+          state.pendingRequest = null;
+          setBusy(false);
+        }
+        toast('主机已离线，已切回手机基础模式');
+      }
 
       if (IS_WEB_SURFACE) {
         state.activeContext = null;
@@ -2612,15 +2805,15 @@
         state.activeContext = data['helper.context'];
       }
 
-      if (data['helper.targets'] && typeof data['helper.targets'] === 'object') {
+      if (state.helperOnline && data['helper.targets'] && typeof data['helper.targets'] === 'object') {
         applyWebTargets(data['helper.targets']);
       }
 
-      if (data['helper.strategies'] && typeof data['helper.strategies'] === 'object') {
+      if (state.helperOnline && data['helper.strategies'] && typeof data['helper.strategies'] === 'object') {
         applyStrategyCatalog(data['helper.strategies']);
       }
 
-      if (data['helper.catalog'] && (!state.catalog || data['helper.catalog'].capturedAt !== state.catalog.capturedAt)) {
+      if (state.helperOnline && data['helper.catalog'] && (!state.catalog || data['helper.catalog'].capturedAt !== state.catalog.capturedAt)) {
         state.catalog = data['helper.catalog'];
         renderCatalog();
       }
@@ -2661,6 +2854,13 @@
       if (latest && latest.id && latest.id !== state.lastResultId) {
         state.lastResultId = latest.id;
         const resTargetKey = targetKeyFromResult(latest, '');
+        if (IS_MOBILE) {
+          const req = state.pendingRequest;
+          if (latest.execution?.channel !== 'session' || !req || req.direct || req.action !== latest.action
+            || req.targetKey !== b.targetKey || latest.at < req.startedAt) return;
+        }
+        // Remote direct results are returned to their requester through its private response key.
+        if (['phone', 'web'].includes(latest.execution?.clientSurface)) return;
         if (shouldSuppressPolledResult(latest, resTargetKey)) {
           return;
         }
@@ -2740,6 +2940,8 @@
       } catch (e) {
         setError(e.message || '刷新失败，请稍后重试', 'info');
       }
+    } else if (IS_MOBILE) {
+      toast('已刷新当前会话，保留本地草稿');
     } else if (IS_WEB_SURFACE) {
       toast('网页端已隔离桌面端助手焦点，仅同步本页状态');
     } else {
@@ -2848,6 +3050,14 @@
     state.lastAction = action;
 
     const b = effectiveBinding();
+    const contextMode = currentContextMode(b);
+    const includeContext = contextMode !== 'draft';
+    const messageIds = contextMode === 'selected' ? Array.from(state.contextChoice.ids) : [];
+    if (action !== 'audit' && contextMode === 'selected' && !messageIds.length) {
+      setError('请先勾选要带入的消息，或切换上下文范围。', 'info');
+      setCtxMenuOpen(true);
+      return;
+    }
     const entry = getDraftEntry(b.targetKey);
     let draftText = String(el.draftBox.value || '').trim();
 
@@ -2859,7 +3069,7 @@
     }
 
     // Respect explicit清空此处: never auto-pull main composer after user cleared locally.
-    if (!entry.cleared && (action === 'polish' || (action === 'stuck' && !state.includeContext)) && !draftText && canUseDesktopComposer()) {
+    if (!entry.cleared && (action === 'polish' || (action === 'stuck' && !includeContext)) && !draftText && canUseDesktopComposer()) {
       const pulled = await readComposerDraft(true);
       if (effectiveBinding().targetKey !== b.targetKey) return;
       if (pulled && pulled.trim()) draftText = pulled.trim();
@@ -2870,17 +3080,23 @@
       return;
     }
 
-    if (action === 'stuck' && !state.includeContext && !draftText) {
-      setError('当前已关闭上下文且输入框为空：请先写一句想法，或打开右上角「带上下文」开关后再点「我现在该问什么」。', 'info');
+    if (action === 'stuck' && !includeContext && !draftText) {
+      setError('当前已关闭上下文且输入框为空：请先写一句想法，或切换上下文范围后再点「我现在该问什么」。', 'info');
       return;
     }
 
-    if (IS_WEB_SURFACE && state.helperOnline && b.kind === 'none' && action === 'stuck' && state.includeContext && !draftText) {
+    if (IS_WEB_SURFACE && state.helperOnline && !b.targetId && b.source === 'sdk' && (includeContext || action === 'audit')) {
+      setError('请从「选对话」选中要读取的工作会话。只处理草稿时可切到「仅草稿」。', 'info');
+      setWebTargetMenuOpen(true);
+      return;
+    }
+
+    if (IS_WEB_SURFACE && state.helperOnline && b.kind === 'none' && action === 'stuck' && includeContext && !draftText) {
       setError('请先在顶栏选择当前对话（或先在草稿框写一句想法）再点「我现在该问什么」。', 'info');
       return;
     }
 
-    if (action === 'stuck' && state.includeContext && b.contextCount === 0 && !draftText) {
+    if (action === 'stuck' && includeContext && contextMode !== 'selected' && b.contextCount === 0 && !draftText) {
       setError('当前草稿为空且暂无历史对话上文，请先写一句想法再点「我现在该问什么」。', 'info');
       return;
     }
@@ -2918,7 +3134,12 @@
             setBusy(false);
           }
           const code = e && e.code ? String(e.code) : '';
-          const msgMap = {
+          const msgMap = IS_MOBILE ? {
+            not_granted: '请在 Mira 插件设置授权「向当前会话发送提示词」，然后再试。',
+            no_session: '请在工作会话旁打开土豆参谋，再试一次。',
+            not_open_to_you: '当前会话没有发起分析的权限，请切到可写的工作会话。',
+            needs_gesture: '请直接点击按钮发起分析。',
+          } : {
             not_granted: '尚未授权「向当前会话发送提示词」权限：请在 Mira 插件页批准权限后再试，或安装本机助手使用直跑模式。',
             no_session: '当前未绑定工作会话：请在工作会话旁打开土豆参谋，或安装本机助手以支持私聊与群聊。',
             not_open_to_you: '当前会话不支持直接发送提示词（例如观察者权限）：请安装本机助手或改用可写会话。',
@@ -2926,6 +3147,10 @@
           };
           setError(msgMap[code] || (e && e.message) || '发送给当前工作会话失败，请稍后重试。', 'info');
         }
+        return;
+      }
+      if (IS_MOBILE) {
+        setError('请在工作会话旁打开土豆参谋，再试一次。', 'info');
         return;
       }
       if (IS_WEB_SURFACE) {
@@ -2977,6 +3202,7 @@
       title: reqBinding.title,
       startedAt: Date.now(),
       cancelled: false,
+      direct: true,
     };
     const activeContextLimit = getContextLimitForBinding(b);
     state.contextLimit = activeContextLimit;
@@ -2998,7 +3224,8 @@
         effort: cfg.effort || '',
         quotaSource: cfg.quota || 'local',
         sessionHint: state.sessionInfo || null,
-        includeContext: state.includeContext,
+        includeContext,
+        ...(state.helperInfo?.contextSelection ? { contextMode, contextMessageIds: messageIds } : {}),
         contextLimit: activeContextLimit,
         autoInherit: useInherit,
         strategy: activeStrat ? activeStrat.id : DEFAULT_STRATEGY_ID,
@@ -3032,7 +3259,12 @@
         state.pendingRequest = null;
         setBusy(false);
       }
-      setError(e.message || '执行失败，请稍后重试', e.code === 'timeout' ? 'info' : 'error', { showActions: true });
+      if (e.code === 'context_selection_changed' && effectiveBinding().targetKey === b.targetKey) {
+        setCtxMenuOpen(true);
+        setCtxLimitError(e.message);
+      } else {
+        setError(e.message || '执行失败，请稍后重试', e.code === 'timeout' ? 'info' : 'error', { showActions: true });
+      }
     }
   }
 
@@ -3051,7 +3283,7 @@
         state.writingComposer = true;
         try {
           await safePromise(space.ui.fillComposer(cleanText, { mode: 'append' }));
-          toast('已回填到当前网页输入框（未发送）');
+          toast(IS_MOBILE ? '已回填到当前会话（未发送）' : '已回填到当前网页输入框（未发送）');
         } catch (_) {
           await copyText(cleanText);
         } finally {
@@ -3144,7 +3376,7 @@
           renderDraftDirtyTag();
           renderDraftConflictBar();
           updatePrimaryEmphasis();
-          toast('已回填到当前网页输入框（未发送）');
+          toast(IS_MOBILE ? '已回填到当前会话（未发送）' : '已回填到当前网页输入框（未发送）');
           if (state.lastResult) renderResult(state.lastResult);
         } catch (_) {
           await copyText(nextText);
@@ -3422,7 +3654,7 @@
     const bCur = effectiveBinding();
     const matched = isResultMatchedToBinding(res, bCur);
     const resKey = res.id || `${res.action}-cur`;
-    const offlineNotice = !state.helperOnline
+    const offlineNotice = !state.helperOnline && !IS_MOBILE
       ? '<div class="fallback-note">当前为基础模式（未连接本机助手）：请点「一键复制」手动粘贴到输入框；安装本机助手可解锁一键回填与撤销。</div>'
       : '';
 
@@ -3729,6 +3961,27 @@
 
   // Event wiring
   el.btnRefresh.addEventListener('click', () => refreshAll());
+  el.app?.classList.toggle('touch-layout', TOUCH_LAYOUT);
+  el.app?.classList.toggle('mobile-basic', IS_MOBILE);
+  el.app?.classList.toggle('remote-surface', IS_WEB_SURFACE);
+  if (TOUCH_LAYOUT) setAttr(el.btnQuickGuide, 'title', '打开使用说明');
+  if (IS_MOBILE) el.draftBox.placeholder = '在这里粘贴或编辑草稿';
+  if (USE_GUIDE_DRAWER) {
+    el.quickGuideDrawer.classList.toggle('phone-guide', IS_MOBILE);
+    el.quickGuideDrawer.appendChild(el.quickGuideCard);
+    el.quickGuideCard.removeAttribute('role');
+    el.quickGuideCard.removeAttribute('aria-label');
+    setAttr(el.btnQuickGuide, 'aria-controls', 'quickGuideDrawer');
+    setAttr(el.btnCloseQuickGuide, 'autofocus', '');
+    el.quickGuideDrawer.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      setQuickGuideOpen(false, { returnFocus: true });
+    });
+    el.quickGuideDrawer.addEventListener('click', (e) => {
+      if (e.target === el.quickGuideDrawer) setQuickGuideOpen(false, { returnFocus: true });
+    });
+  }
+
   if (el.btnQuickGuide) {
     el.btnQuickGuide.addEventListener('click', (e) => {
       if (e && hasFn(e, 'stopPropagation')) e.stopPropagation();
@@ -3794,6 +4047,9 @@
       setWebTargetMenuOpen(!state.webTargetMenuOpen);
     });
   }
+  for (const [kind, category] of Object.entries(TARGET_CATEGORIES)) {
+    $(category.button).addEventListener('click', () => selectTargetCategory(kind));
+  }
   if (el.webTargetSearch) {
     el.webTargetSearch.addEventListener('input', () => {
       state.webTargetSearch = el.webTargetSearch.value;
@@ -3813,6 +4069,29 @@
         if (!Number.isFinite(val)) return;
         applyContextLimitChoice(val, { fromCustom: false });
       });
+    });
+  }
+  $('btnCloseContext').addEventListener('click', () => setCtxMenuOpen(false, { returnFocus: true }));
+  $('btnCloseStrategy').addEventListener('click', () => setStrategyMenuOpen(false, { returnFocus: true }));
+  $('btnCloseTarget').addEventListener('click', () => setWebTargetMenuOpen(false, { returnFocus: true }));
+  $('btnCloseModel').addEventListener('click', () => setModelDrawerOpen(false, true));
+  $('btnContextRecent').addEventListener('click', () => chooseContextMode('recent'));
+  $('btnContextAll').addEventListener('click', () => chooseContextMode('all'));
+  $('btnContextSelected').addEventListener('click', () => chooseContextMode('selected'));
+  $('btnContextDraft').addEventListener('click', () => chooseContextMode('draft'));
+  $('btnReloadContext').addEventListener('click', () => loadContextMessages(effectiveBinding()));
+  $('btnUseSelection').addEventListener('click', () => setCtxMenuOpen(false, { returnFocus: true }));
+  for (const [buttonId, count] of [['btnSelectAllContext', MAX_CONTEXT_LIMIT], ['btnSelectRecentContext', 5], ['btnClearContext', 0]]) {
+    $(buttonId).addEventListener('click', () => {
+      if (state.contextChoice?.mode !== 'selected') return;
+      const ids = state.contextChoice.ids;
+      ids.clear();
+      if (count) {
+        const messages = state.contextPreview?.messages || [];
+        for (const message of messages.slice(-count)) if (message.id) ids.add(message.id);
+      }
+      renderContextSelection();
+      renderBindingBar();
     });
   }
   const submitCustomCtxLimit = () => {
@@ -3845,22 +4124,13 @@
     el.btnOpenStrategyDirMenu.addEventListener('click', () => openStrategyDirectory());
   }
   document.addEventListener('click', (e) => {
-    if (state.guideOpen) {
-      const inTop = el.topCard && hasFn(el.topCard, 'contains') && e && e.target && el.topCard.contains(e.target);
-      if (!inTop) setQuickGuideOpen(false);
-    }
-    if (state.strategyMenuOpen) {
-      const inStrat = el.strategyPicker && hasFn(el.strategyPicker, 'contains') && e && e.target && el.strategyPicker.contains(e.target);
-      if (!inStrat) setStrategyMenuOpen(false);
-    }
-    if (state.ctxMenuOpen) {
-      const inCtx = el.ctxPicker && hasFn(el.ctxPicker, 'contains') && e && e.target && el.ctxPicker.contains(e.target);
-      if (!inCtx) setCtxMenuOpen(false);
-    }
-    if (state.webTargetMenuOpen) {
-      const inWeb = el.bindTargetWrap && hasFn(el.bindTargetWrap, 'contains') && e && e.target && el.bindTargetWrap.contains(e.target);
-      if (!inWeb) setWebTargetMenuOpen(false);
-    }
+    const path = e.composedPath?.();
+    const inside = (node) => path ? path.includes(node) : node?.contains?.(e.target);
+    if (TOUCH_LAYOUT && state.modelDrawerOpen && !inside(el.modelCard)) setModelDrawerOpen(false, true);
+    if (state.guideOpen && !USE_GUIDE_DRAWER && !inside(el.topCard)) setQuickGuideOpen(false);
+    if (state.strategyMenuOpen && !inside(el.strategyPicker)) setStrategyMenuOpen(false);
+    if (state.ctxMenuOpen && !inside(el.ctxPicker)) setCtxMenuOpen(false);
+    if (state.webTargetMenuOpen && !inside(el.bindTargetWrap)) setWebTargetMenuOpen(false);
   });
   document.addEventListener('keydown', (e) => {
     if (!e) return;
@@ -3877,6 +4147,10 @@
     if (state.ctxMenuOpen && e.key === 'Escape') {
       if (hasFn(e, 'preventDefault')) e.preventDefault();
       setCtxMenuOpen(false, { returnFocus: true });
+      return;
+    }
+    if (TOUCH_LAYOUT && state.modelDrawerOpen && e.key === 'Escape') {
+      setModelDrawerOpen(false, true);
       return;
     }
     if (!state.strategyMenuOpen) return;
@@ -3982,7 +4256,7 @@
       if (el.modelCard && hasFn(el.modelCard, 'scrollIntoView')) {
         try { el.modelCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) { /* ignore */ }
       }
-      safeFocus(el.modelSearchInput);
+      if (!TOUCH_LAYOUT) safeFocus(el.modelSearchInput);
     });
   }
   if (el.btnDismissCross) {
@@ -3995,15 +4269,10 @@
   if (el.btnCopyUpgradeCmd) {
     el.btnCopyUpgradeCmd.addEventListener('click', () => copyText(getStoreInstallCmd()));
   }
-  if (el.btnOsMac) {
-    el.btnOsMac.addEventListener('click', () => {
-      state.installOs = 'mac';
-      renderOfflineBar();
-    });
-  }
-  if (el.btnOsWin) {
-    el.btnOsWin.addEventListener('click', () => {
-      state.installOs = 'win';
+  for (const [key, button] of [['mac', el.btnOsMac], ['win', el.btnOsWin], ['linux', el.btnOsLinux]]) {
+    if (!button) continue;
+    button.addEventListener('click', () => {
+      state.installOs = key;
       renderOfflineBar();
     });
   }
@@ -4024,15 +4293,27 @@
   }
 
   el.ctxToggle.addEventListener('change', () => {
+    state.contextChoice = null;
+    state.contextPreview = null;
     state.includeContext = Boolean(el.ctxToggle.checked);
     renderBindingBar();
     savePrefs();
   });
 
-  el.modelSummaryBtn.addEventListener('click', () => {
-    state.modelDrawerOpen = !state.modelDrawerOpen;
+  function setModelDrawerOpen(open, returnFocus) {
+    if (open && TOUCH_LAYOUT) {
+      if (state.ctxMenuOpen) setCtxMenuOpen(false);
+      if (state.strategyMenuOpen) setStrategyMenuOpen(false);
+      if (state.webTargetMenuOpen) setWebTargetMenuOpen(false);
+      if (state.guideOpen) setQuickGuideOpen(false);
+    }
+    state.modelDrawerOpen = open;
     renderModelSummaryAndDrawer();
-  });
+    if (open && TOUCH_LAYOUT) safeFocus($('btnCloseModel'));
+    else if (returnFocus) safeFocus(el.modelSummaryBtn);
+  }
+
+  el.modelSummaryBtn.addEventListener('click', () => setModelDrawerOpen(!state.modelDrawerOpen));
 
   el.modelModeTabs.querySelectorAll('[data-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {

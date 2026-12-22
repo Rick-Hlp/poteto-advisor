@@ -32,12 +32,28 @@
             <div class="bind-target" id="bindTargetWrap">
               <span class="bind-dot" id="bindDot"></span>
               <span class="bind-text" id="bindText">正在识别当前窗口…</span>
-              <button id="btnWebTargetTrigger" class="web-target-trigger hidden" type="button" aria-haspopup="listbox" aria-expanded="false" title="手动选择当前网页端对话">
-                <span>选对话</span>
+              <button id="btnWebTargetTrigger" class="web-target-trigger hidden" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="webTargetMenu">
+                <span class="desktop-target-label">选对话</span>
+                <span class="mobile-target-label">
+                  <span id="mobileTargetKind" class="mobile-control-caption">上下文来源</span>
+                  <strong id="mobileTargetName">选对话</strong>
+                </span>
+                <span class="mobile-control-caret" aria-hidden="true">▾</span>
               </button>
-              <div id="webTargetMenu" class="web-target-menu hidden" role="dialog" aria-label="选择当前对话">
-                <input id="webTargetSearch" class="web-target-search" type="search" placeholder="搜私聊 / 群聊 / 会话…" aria-label="搜索对话">
-                <div id="webTargetOptions" class="web-target-options" role="listbox"></div>
+              <div id="webTargetMenu" class="web-target-menu hidden" role="dialog" aria-labelledby="targetDrawerTitle">
+                <div class="drawer-heading">
+                  <strong id="targetDrawerTitle">选择对话</strong>
+                  <button id="btnCloseTarget" class="drawer-close" type="button">关闭</button>
+                </div>
+                <div class="target-categories" id="targetCategories" role="group" aria-label="对话分类">
+                  <button id="btnTargetRecent" type="button" aria-pressed="false">最近</button>
+                  <button id="btnTargetDm" type="button" aria-pressed="false">Bot 私聊</button>
+                  <button id="btnTargetGroup" type="button" aria-pressed="false">群聊</button>
+                  <button id="btnTargetSession" type="button" aria-pressed="false">工作会话</button>
+                  <button id="btnTargetGeneral" type="button" aria-pressed="false">大厅</button>
+                </div>
+                <input id="webTargetSearch" class="web-target-search" type="search" placeholder="按名称搜索" aria-label="搜索当前分类">
+                <div id="webTargetOptions" class="web-target-options" role="group" aria-label="当前分类的对话"></div>
               </div>
             </div>
             <div class="ctx-picker" id="ctxPicker">
@@ -46,25 +62,50 @@
                   <input type="checkbox" id="ctxToggle" checked aria-label="关联最近对话上文">
                 </label>
                 <button id="btnCtxLimit" class="ctx-limit-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" title="选择当前会话带入的上下文条数（默认 10 条，仅记住当前会话）">
+                  <span class="mobile-context-caption mobile-control-caption">带入上文</span>
                   <span id="ctxToggleLabel">最近 10 条</span>
                   <span class="ctx-caret" aria-hidden="true">▾</span>
                 </button>
               </div>
-              <div id="ctxLimitMenu" class="ctx-limit-menu hidden" role="dialog" aria-label="选择上下文条数">
-                <div class="ctx-limit-head">
-                  <span>上文条数</span>
-                  <span id="ctxLimitMeta" class="ctx-limit-meta">仅记住本会话</span>
+              <div id="ctxLimitMenu" class="ctx-limit-menu hidden" role="dialog" aria-label="选择上下文">
+                <div class="drawer-heading ctx-limit-head">
+                  <div>
+                    <strong>带入上文</strong>
+                    <div id="ctxSourceLabel" class="drawer-subtitle"></div>
+                  </div>
+                  <button id="btnCloseContext" class="drawer-close" type="button" aria-label="关闭上下文">关闭</button>
                 </div>
+                <div id="ctxLimitMeta" class="ctx-limit-meta">仅记住本会话</div>
+                <div id="contextModes" class="context-modes hidden" role="group" aria-label="上下文范围">
+                  <button id="btnContextRecent" type="button" class="ctx-preset-btn">最近 N 条</button>
+                  <button id="btnContextAll" type="button" class="ctx-preset-btn">全部</button>
+                  <button id="btnContextSelected" type="button" class="ctx-preset-btn">逐条勾选</button>
+                  <button id="btnContextDraft" type="button" class="ctx-preset-btn">仅草稿</button>
+                </div>
+                <div id="ctxRecentControls">
                 <div id="ctxLimitPresets" class="ctx-limit-presets">
                   <button type="button" class="ctx-preset-btn" data-ctx-preset="1">1</button>
                   <button type="button" class="ctx-preset-btn" data-ctx-preset="2">2</button>
                   <button type="button" class="ctx-preset-btn" data-ctx-preset="5">5</button>
                   <button type="button" class="ctx-preset-btn active" data-ctx-preset="10">10</button>
                   <button type="button" class="ctx-preset-btn" data-ctx-preset="20">20</button>
+                  <button type="button" class="ctx-preset-btn" data-ctx-preset="50">50</button>
                 </div>
                 <div class="ctx-limit-custom">
                   <input id="ctxLimitInput" class="ctx-limit-input" type="number" min="1" max="50" step="1" inputmode="numeric" placeholder="手输 1~50" aria-label="自定义上下文条数">
                   <button id="btnCtxLimitApply" class="btn btn-compact btn-primary" type="button">确定</button>
+                </div>
+                </div>
+                <div id="ctxSelection" class="ctx-selection hidden">
+                  <div class="ctx-selection-actions">
+                    <button id="btnSelectAllContext" class="btn btn-compact" type="button">全选</button>
+                    <button id="btnSelectRecentContext" class="btn btn-compact" type="button">选最近 5 条</button>
+                    <button id="btnClearContext" class="btn btn-compact" type="button">清空</button>
+                    <button id="btnReloadContext" class="btn btn-compact" type="button">刷新</button>
+                  </div>
+                  <div id="ctxMessageStatus" class="ctx-limit-meta" role="status"></div>
+                  <div id="ctxMessages" class="ctx-messages" role="group" aria-label="可选消息"></div>
+                  <button id="btnUseSelection" class="btn btn-primary" type="button">完成</button>
                 </div>
                 <div id="ctxLimitWarn" class="ctx-limit-warn hidden" role="status">条数越多耗时与额度越高</div>
                 <div id="ctxLimitErr" class="ctx-limit-err hidden" role="alert"></div>
@@ -93,9 +134,10 @@
             <li><span class="guide-step-num">3</span><span><strong>规则越堆越胖</strong>：点「体检规则」，只读扫描活规则输出瘦身对比表，零文件改动。</span></li>
           </ol>
           <div class="guide-modes">
-            <div><strong>基础模式</strong>：工作会话旁零配置即用 + 一键复制（桌面 / Web 通用）。</div>
-            <div><strong>本机助手</strong>：支持 macOS / Windows 自启（对智能体说「帮我装土豆参谋本机助手」即可代装），解锁抓框回填、私聊/群聊、策略与模型切换。</div>
-            <div><strong>网页端用法</strong>：受浏览器沙盒限制，网页端不跟随桌面端焦点。点顶栏快捷胶囊或「选对话」（按最近活跃排序，支持 ☆ 置顶）指定当前房间即可带入上文；只改草稿也可不选，直接贴草稿改写后一键回填当前网页输入框。</div>
+            <div class="guide-mobile-only"><strong>手机端</strong>：点顶栏当前对话，在 Bot 私聊、群聊、工作会话或大厅中选择。默认带入所选对话的最近 10 条。主机关机后可在当前工作会话使用基础模式，支持回填、复制和长按选取。</div>
+            <div class="guide-desktop-only"><strong>基础模式</strong>：工作会话旁零配置即用 + 一键复制（桌面 / Web 通用）。</div>
+            <div class="guide-desktop-only"><strong>本机助手</strong>：支持 macOS / Windows / Linux 自启（对智能体说「帮我装土豆参谋本机助手」即可代装），解锁抓框回填、私聊/群聊、策略与模型切换。</div>
+            <div class="guide-desktop-only"><strong>网页端用法</strong>：点顶栏快捷胶囊或「选对话」按分类查找（支持 ☆ 置顶）；只改草稿可直接贴草稿并回填当前网页输入框。</div>
           </div>
         </div>
         <div id="guideBodyEn" class="quick-guide-body hidden">
@@ -106,9 +148,10 @@
             <li><span class="guide-step-num">3</span><span><strong>Bloated rules</strong>: click 「体检规则」 for a strictly read-only cleanup table with zero file edits.</span></li>
           </ol>
           <div class="guide-modes">
-            <div><strong>Basic mode</strong>: zero setup beside any Work Session + one-click copy (Desktop &amp; Web).</div>
-            <div><strong>Local helper</strong>: macOS &amp; Windows auto-start (ask an agent to install the Poteto Advisor helper) for live sync, DMs/groups, .md strategies &amp; models.</div>
-            <div><strong>Web usage</strong>: sandboxed from Desktop focus. Pick the current room from the top quick chips or selector (sorted by recent activity, pin with ☆) to include context; for draft-only rewrites, just paste and fill directly into the Web composer.</div>
+            <div class="guide-mobile-only"><strong>Phone</strong>: open the current conversation selector to browse DMs, groups, Work Sessions, or the lobby. Context starts with the latest 10 messages. If the host goes offline, use the current Work Session and fill, copy or select a result.</div>
+            <div class="guide-desktop-only"><strong>Basic mode</strong>: zero setup beside any Work Session + one-click copy (Desktop &amp; Web).</div>
+            <div class="guide-desktop-only"><strong>Local helper</strong>: macOS, Windows &amp; Linux auto-start for live sync, DMs/groups, .md strategies &amp; models.</div>
+            <div class="guide-desktop-only"><strong>Web usage</strong>: pick the current room from the quick chips or selector (sorted by recent activity, pin with ☆) to include context. For draft-only rewrites, paste and fill directly into the Web composer.</div>
           </div>
         </div>
       </div>
@@ -153,7 +196,7 @@
           <span class="action-label">帮我改这句话</span>
         </button>
       </div>
-      <div class="actions-hint">只回填，不发送 · 问什么=追加建议 · 改这句话=整段替换</div>
+      <div class="actions-hint">只回填，不发送<span class="desktop-actions-detail"> · 问什么=追加建议 · 改这句话=整段替换</span></div>
 
       <div id="feedbackStack" class="feedback-stack">
         <div id="busyBar" class="busy-bar hidden" role="status">
@@ -181,7 +224,7 @@
         </div>
 
         <div id="offlineBar" class="offline-bar hidden" role="status">
-          <div id="offlineMsg" class="offline-msg">基础功能开箱即用；如需自动抓框、一键回填与抽屉切模型，请安装本机助手（支持 macOS / Windows 开机自启）。</div>
+          <div id="offlineMsg" class="offline-msg">基础功能开箱即用；如需自动抓框、一键回填与抽屉切模型，请安装本机助手。</div>
           <div class="offline-actions">
             <button id="btnReconnect" class="btn btn-compact" type="button">重新连接</button>
             <button id="btnCopyInstallCmd" class="btn btn-compact" type="button">复制安装命令</button>
@@ -195,10 +238,11 @@
               <div class="os-tabs" id="offlineOsTabs" role="tablist" aria-label="选择操作系统">
                 <button id="btnOsMac" type="button" class="os-tab active" data-os="mac" role="tab" aria-selected="true">macOS</button>
                 <button id="btnOsWin" type="button" class="os-tab" data-os="win" role="tab" aria-selected="false">Windows</button>
+                <button id="btnOsLinux" type="button" class="os-tab" data-os="linux" role="tab" aria-selected="false">Linux</button>
               </div>
             </div>
             <pre id="offlineStoreCmd" class="offline-cmd"></pre>
-            <div class="offline-help-line"><strong>源码用户：</strong>在仓库目录运行 <code>npm run helper:install</code>（macOS / Windows 自动开机自启）或 <code>npm run helper</code>（Linux / 手动前台运行）。</div>
+            <div class="offline-help-line"><strong>源码用户：</strong>运行 <code>npm run helper:install</code> 安装登录自启，或运行 <code>npm run helper</code> 前台调试。</div>
           </div>
         </div>
 
@@ -238,8 +282,12 @@
             <span class="strategy-caret" aria-hidden="true">▾</span>
           </button>
           <div id="strategyMenu" class="strategy-menu hidden" role="listbox" aria-label="参谋策略列表">
+            <div class="drawer-heading mobile-drawer-heading">
+              <strong>参谋策略</strong>
+              <button id="btnCloseStrategy" class="drawer-close" type="button">关闭</button>
+            </div>
             <div id="strategyOptions" class="strategy-options"></div>
-            <div class="strategy-menu-divider"></div>
+            <div class="strategy-menu-divider host-only"></div>
             <button id="btnOpenStrategyDirMenu" class="strategy-menu-action" type="button">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
               <span>打开策略目录</span>
@@ -249,14 +297,19 @@
       </div>
       <div id="strategyFallbackNote" class="fallback-note hidden" role="status"></div>
 
-      <button id="modelSummaryBtn" class="model-summary-btn" type="button" aria-expanded="false">
+      <button id="modelSummaryBtn" class="model-summary-btn" type="button" aria-expanded="false" aria-controls="modelDrawer">
         <span class="model-summary-text" id="modelSummaryText">下次使用：正在加载…</span>
         <span class="model-summary-action" id="modelSummaryAction">切换</span>
+        <span class="mobile-model-label">模型与额度 <span aria-hidden="true">▾</span></span>
       </button>
 
       <div class="model-drawer" id="modelDrawer">
         <div class="model-drawer-inner">
           <div class="model-drawer-body">
+            <div class="drawer-heading mobile-drawer-heading">
+              <strong>模型与额度</strong>
+              <button id="btnCloseModel" class="drawer-close" type="button">关闭</button>
+            </div>
             <div class="mode-tabs" id="modelModeTabs" role="tablist" aria-label="模型模式">
               <button type="button" class="mode-tab active" data-mode="default">固定模型</button>
               <button type="button" class="mode-tab" data-mode="follow">跟随当前</button>
@@ -321,9 +374,10 @@
     </section>
 
     <footer class="footer">
-      发出去的每句话均由你亲手按回车 · 含 pstack MIT 许可 (Lauren Tan 2026)
+      <span class="footer-description">发出去的每句话均由你亲手按回车 · </span>含 pstack MIT 许可 (Lauren Tan 2026)
     </footer>
   </div>
+  <dialog id="quickGuideDrawer" class="quick-guide-drawer" aria-labelledby="guideTitleText"></dialog>
   <script src="panel.js"></script>
 </body>
 </html>

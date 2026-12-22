@@ -4,7 +4,7 @@
 import { buildDirectPrompt, sanitizeAdvisorResult } from '../src/prompts.mjs';
 import { collectAuditContext } from './audit-context.mjs';
 import { resolvePromptCwd } from './config.mjs';
-import { clampContextLimit } from './context-reader.mjs';
+import { clampContextLimit, MAX_CONTEXT_LIMIT, normalizeContextMode } from './context-reader.mjs';
 import { loadStrategy } from './strategy-loader.mjs';
 
 const AGENT_META = [
@@ -459,6 +459,9 @@ export function createModelRunner(host, log, contextReader = null) {
     sessionHint,
     includeContext = true,
     contextLimit = 10,
+    contextMode,
+    contextMessageIds,
+    clientSurface,
     autoInherit = false,
     strategy = '',
     respectEmptyDraft = false,
@@ -498,7 +501,9 @@ export function createModelRunner(host, log, contextReader = null) {
 
       const act = ['stuck', 'polish', 'audit'].includes(action) ? action : 'stuck';
       const t0 = Date.now();
-      const wantContext = includeContext !== false && (act === 'stuck' || act === 'polish');
+      const mode = normalizeContextMode(contextMode, includeContext);
+      const wantContext = mode !== 'draft' && (act === 'stuck' || act === 'polish');
+      strictBinding = strictBinding || clientSurface === 'phone' || clientSurface === 'web';
 
       const cat = cachedCatalog || await discoverOptions({ force: false }).catch(() => null);
       checkPrePromptAbort('after-catalog');
@@ -586,10 +591,14 @@ export function createModelRunner(host, log, contextReader = null) {
         contextText: '',
       };
 
-      const boundedContextLimit = clampContextLimit(contextLimit);
+      const boundedContextLimit = mode === 'all' || mode === 'selected' ? MAX_CONTEXT_LIMIT : clampContextLimit(contextLimit);
+      if (wantContext && mode === 'selected' && (!targetCtx?.targetId || !contextReader?.fetchActiveContextHistory)) {
+        throw Object.assign(new Error('请先选择对话及消息'), { code: 'invalid_target' });
+      }
       if (wantContext && targetCtx && targetCtx.kind !== 'none' && contextReader && typeof contextReader.fetchActiveContextHistory === 'function') {
         ctxData = await contextReader.fetchActiveContextHistory(targetCtx, {
           limit: boundedContextLimit,
+          ...(contextMode ? { mode, messageIds: contextMessageIds } : {}),
         });
       }
       checkPrePromptAbort('after-history');
@@ -744,6 +753,8 @@ export function createModelRunner(host, log, contextReader = null) {
         contextRequested: wantContext,
         contextMessageCount: wantContext ? ctxData.messageCount : 0,
         contextLimit: boundedContextLimit,
+        contextMode: wantContext ? mode : 'draft',
+        ...(clientSurface ? { clientSurface } : {}),
         elapsedMs: Date.now() - t0,
         ...(loadedStrategy
           ? {
