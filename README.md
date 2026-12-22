@@ -4,7 +4,7 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-A right-rail prompt advisor and draft editor for Mira. It diagnoses where a conversation is stuck, rewrites rough drafts into clear requests, and runs read-only rule audits without changing files. Every write action only fills your Mira composer; you always review the text and press Enter yourself.
+A right-rail prompt advisor and draft editor for Mira. It diagnoses where a conversation is stuck, rewrites rough drafts into clear requests, and offers optional, read-only rule trimming suggestions. Every write action only fills your Mira composer; you always review the text and press Enter yourself.
 
 ## Feature preview
 
@@ -52,7 +52,7 @@ You can get started from text alone without relying on screenshots (works on mac
    - Click the sticky **回填到当前会话（不发送）** button to replace your composer text, review it, and press Enter yourself. Click **撤销回原稿** to restore the exact prior text (if you edited the composer after replacing, a conflict card lets you keep your edits, copy the original, or confirm overwrite).
 3. **Workflow C — Trimming bloated rule files ("规则瘦身建议 · 只读")**
    - The button label and scan scope adapt automatically: Work Session (`本项目规则瘦身建议`), Bot DM excluding Mira Bot (`该 Bot 规则瘦身建议`), or Mira Bot DM / Group / General (`公共规则瘦身建议`).
-   - Click to run a strictly read-only scan of live rule and memory files (excluding `.bak*` backups, archives, and dated checklists). Results are grouped into four categories (`建议删` remove, `改自动检查` automate, `压成一句话` compress, `保留` keep) alongside an expandable **已检查文件清单** (scanned files list).
+   - Click to run a strictly read-only scan of live rule and memory files (excluding `.bak*` backups, archives, and dated checklists). The scan returns up to six optional suggestions, and can return zero when nothing is worth changing. Suggestions use four categories (`建议删` remove, `改自动检查` automate, `压成一句话` compress, `保留` keep) alongside an expandable **已检查文件清单** (scanned files list).
    - Click **复制完整对比表 (Markdown)** to save or share the table. Zero files are ever modified, and configured protected files are blocked in code from deletion.
 4. **Workflow D — Switching external `.md` strategies and models (helper mode)**
    - Click the strategy selector (**策略：土豆姐（默认）**) in the config card to switch external `.md` strategies, or click **打开策略目录** to edit/add `.md` files with instant hot-reload on the next click.
@@ -223,7 +223,7 @@ Equivalent environment variables (override or merge with `config.json`):
 5. **How do I add custom prompting strategies?**
    Open the strategy dropdown under **下次使用** and click **打开策略目录**. Drop or edit any `.md` file inside; changes apply automatically on the next click with no restart.
 6. **Does it work on Mira Web or mobile?**
-   On a phone-sized touchscreen, open the panel where Mira Web exposes the session plugin page. Tap **?** for the bottom guide drawer. A phone surface sharing plugin storage with the online host can switch conversations, strategies, models, quotas and thinking effort, and run independent analysis or read-only audits. The context drawer supports recent N, all (up to the latest 50), individual messages, and draft only. Exact selection requires an updated host helper. When the host goes offline, the panel uses the current Work Session with copy or native fill where available.
+   On a phone-sized touchscreen, open the panel where Mira Web exposes the session plugin page. Tap **?** for the bottom guide drawer. A phone surface sharing plugin storage with the online host can switch conversations, strategies, models, quotas and thinking effort, and run independent analysis or review rule trimming suggestions. The context drawer supports recent N, all (up to the latest 50), individual messages, and draft only. Exact selection requires an updated host helper. When the host goes offline, the panel uses the current Work Session with copy or native fill where available.
 
 ## Verification and Project Layout
 
