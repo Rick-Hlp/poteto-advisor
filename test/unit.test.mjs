@@ -2737,7 +2737,7 @@ await testAsync('v0.6.0: outdated helper version triggers versionBar alert and a
     assert.equal(hOld.getEl('helperPill').textContent, '在线');
     assert.equal(hOld.getEl('versionBar').classList.contains('hidden'), false);
     assert.match(hOld.getEl('versionMsg').textContent, /v0\.5\.0/);
-    assert.match(hOld.getEl('versionMsg').textContent, /v0\.7\.6/);
+    assert.match(hOld.getEl('versionMsg').textContent, /v0\.7\.7/);
 
     hOld.getEl('btnDismissVersion').dispatch('click');
     assert.equal(hOld.getEl('versionBar').classList.contains('hidden'), true);
