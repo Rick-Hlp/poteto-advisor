@@ -50,11 +50,11 @@ export function findLinuxRuntime({ env = process.env, home = os.homedir(), execP
 }
 
 export function linuxStartupFiles({ env = process.env, home = os.homedir() } = {}) {
-  const config = path.isAbsolute(env.XDG_CONFIG_HOME || '') ? env.XDG_CONFIG_HOME : path.join(home, '.config');
+  const config = path.posix.isAbsolute(env.XDG_CONFIG_HOME || '') ? env.XDG_CONFIG_HOME : path.posix.join(home, '.config');
   return {
-    unit: path.join(config, 'systemd', 'user', LINUX_UNIT),
-    enabled: path.join(config, 'systemd', 'user', 'default.target.wants', LINUX_UNIT),
-    desktop: path.join(config, 'autostart', LINUX_DESKTOP),
+    unit: path.posix.join(config, 'systemd', 'user', LINUX_UNIT),
+    enabled: path.posix.join(config, 'systemd', 'user', 'default.target.wants', LINUX_UNIT),
+    desktop: path.posix.join(config, 'autostart', LINUX_DESKTOP),
   };
 }
 
@@ -63,7 +63,7 @@ export function buildLinuxLaunchers({ runtime, electron, script, data, launcher,
   const systemdQuote = (s) => JSON.stringify(s.replaceAll('%', '%%'));
   // Desktop Entry values split and unescape before Exec parses the quoted argument.
   const desktopQuote = (s) => '"' + s.replaceAll('%', '%%').replace(/["`$\\]/g, '\\$&').replaceAll('\\', '\\\\') + '"';
-  const startupLog = path.join(data, 'startup.log');
+  const startupLog = path.posix.join(data, 'startup.log');
   return {
     launcher: [
       '#!/bin/sh',
