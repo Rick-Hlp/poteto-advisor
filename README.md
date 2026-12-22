@@ -6,6 +6,17 @@
 
 A right-rail prompt advisor and draft editor for Mira. It diagnoses where a conversation is stuck, rewrites rough drafts into clear requests, and runs read-only rule audits without changing files. Every write action only fills your Mira composer; you always review the text and press Enter yourself.
 
+## Feature preview
+
+Open Poteto Advisor from Right Rail › Apps › Plugin Pages. Basic mode works beside any Work Session. The optional desktop helper can start at login on macOS, Windows, and Linux and powers enhanced mode on desktop, web, and phone.
+
+- [Getting started and setup](pro.mira/assets/shot-1-guide.png) · Open the ? guide and choose your OS in the installation help.
+- [Desktop, web, and phone](pro.mira/assets/shot-2-relay.png) · Web and phone can relay through the online host. Phone uses touch-friendly bottom drawers and falls back to the current Work Session when the host goes offline, with copy and native fill where available.
+- [Conversations and context](pro.mira/assets/shot-3-context.png) · On web or phone, browse bot DMs, groups, Work Sessions, or the lobby. Choose recent N, all, individual messages, or draft only.
+- [Strategies, models, and read-only audit](pro.mira/assets/shot-4-tuning.png) · Switch external strategies, model, quota, and reasoning depth. Review categorized suggestions for active project, bot, or shared rules.
+
+Screenshots show the current panel with synthetic demo data.
+
 ## Complete Text Usage Guide
 
 You can get started from text alone without relying on screenshots (works on macOS, Windows, Linux, and Mira Web).
@@ -72,7 +83,7 @@ You can get started from text alone without relying on screenshots (works on mac
 | Field | Value |
 |---|---|
 | Mira plugin ID | `rick-hlp.poteto-advisor@mira` |
-| Version | `0.7.5` |
+| Version | `0.7.6` |
 | GitHub repository | `Rick-Hlp/poteto-advisor` |
 | Entry point | Mira right rail (`Poteto Advisor` / `土豆参谋`) |
 | Supported surfaces | Desktop (macOS / Windows / Linux: Basic + auto-start Local Helper) and Web (Web Online via local helper + Work Session Basic mode) |
@@ -229,7 +240,7 @@ $tmp = Join-Path $env:TEMP ("poteto-test-" + [guid]::NewGuid().ToString("N")); N
 Repository structure:
 
 - `plugin.json`: Mira Agent Plugins 1.0 manifest (`extensions["pro.mira"]`, bilingual descriptions, 16:9 cover & 3 captioned bilingual screenshots, session-scoped right-rail app with 3 native prompts and `report_result` tool).
-- `pro.mira/ui/`: Right-rail panel (`panel.html`, `panel.js`, `panel.css`, standalone `mascot.png`) and `pro.mira/assets/` (icon, 16:9 cover, and 3 captioned marketplace screenshots).
+- `pro.mira/ui/`: Right-rail panel (`panel.html`, `panel.js`, `panel.css`, standalone `mascot.png`) and `pro.mira/assets/` (icon, 16:9 cover, and 4 captioned marketplace screenshots).
 - `pro.mira/functions.js`: Sandboxed plugin functions (`reportResult`, `pull`, `put`, `sync`, `take`).
 - `skills/poteto-advisor/SKILL.md`: Bundled cross-platform (macOS / Windows / Linux) usage guide and local helper installation skill.
 - `src/prompts.mjs`: Shared prompt kernel, built-in fallback strategy, and deterministic safety guards.

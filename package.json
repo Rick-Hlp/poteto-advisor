@@ -1,6 +1,6 @@
 {
   "name": "poteto-advisor",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "private": true,
   "type": "module",
   "description": "Mira right-rail prompt advisor plugin: zero-config session basic mode plus optional local helper for live draft sync, stuck diagnosis, draft polish with replace/undo, dynamic read-only rule audits, hot-reloaded strategies, and cross-session write guards.",

@@ -1,4 +1,4 @@
-// Poteto Advisor Mira right-rail panel (v0.7.5).
+// Poteto Advisor Mira right-rail panel (v0.7.6).
 // Universal Mira plugin panel with zero-config session basic mode (space.session.send),
 // local helper enhanced mode (macOS, Windows, Linux login auto-start), helper version alignment,
 // hoverable quick-guide popover, strict cross-session isolation, manual draft conflict
@@ -155,7 +155,7 @@
   const TOUCH_LAYOUT = IS_MOBILE || narrowTouch;
   const USE_GUIDE_DRAWER = TOUCH_LAYOUT && hasFn(el.quickGuideDrawer, 'showModal');
 
-  const PANEL_VERSION = '0.7.5';
+  const PANEL_VERSION = '0.7.6';
   const WEB_TARGET_STORAGE_KEY = 'poteto_advisor_web_target_v1';
   const WEB_PINS_STORAGE_KEY = 'poteto_advisor_web_pins_v1';
   const MAX_WEB_PINS = 5;
@@ -3965,7 +3965,7 @@
   el.app?.classList.toggle('mobile-basic', IS_MOBILE);
   el.app?.classList.toggle('remote-surface', IS_WEB_SURFACE);
   if (TOUCH_LAYOUT) setAttr(el.btnQuickGuide, 'title', '打开使用说明');
-  if (IS_MOBILE) el.draftBox.placeholder = '在这里粘贴或编辑草稿';
+  if (IS_WEB_SURFACE) el.draftBox.placeholder = '在这里粘贴或编辑草稿';
   if (USE_GUIDE_DRAWER) {
     el.quickGuideDrawer.classList.toggle('phone-guide', IS_MOBILE);
     el.quickGuideDrawer.appendChild(el.quickGuideCard);
