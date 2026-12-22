@@ -83,7 +83,7 @@
 | 项目 | 说明 |
 |---|---|
 | Mira 插件 ID | `rick-hlp.poteto-advisor@mira` |
-| 版本 | `0.7.6` |
+| 版本 | `0.7.7` |
 | GitHub 仓库 | `Rick-Hlp/poteto-advisor` |
 | 入口位置 | Mira 右侧栏（`土豆参谋` / `Poteto Advisor`） |
 | 支持端 | Desktop（macOS / Windows / Linux：基础模式 + 本机助手自启）与 Web（网页在线复用本机助手 + 工作会话零配置基础模式） |

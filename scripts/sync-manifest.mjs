@@ -9,7 +9,7 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const manifest = {
   name: 'poteto-advisor',
-  version: '0.7.6',
+  version: '0.7.7',
   description: 'Diagnose stuck conversations, rewrite drafts, and get read-only rule trimming suggestions in Mira. Fill the composer without sending. An optional macOS, Windows or Linux helper starts at login. Web and phone can use the online host to pick conversations, strategies, models, and context: recent N, all, selected messages, or draft only. Phone uses a touch-friendly layout and falls back to Work Session basics when the host goes offline.',
   homepage: 'https://github.com/Rick-Hlp/poteto-advisor',
   repository: 'https://github.com/Rick-Hlp/poteto-advisor',

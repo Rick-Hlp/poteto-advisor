@@ -83,7 +83,7 @@ You can get started from text alone without relying on screenshots (works on mac
 | Field | Value |
 |---|---|
 | Mira plugin ID | `rick-hlp.poteto-advisor@mira` |
-| Version | `0.7.6` |
+| Version | `0.7.7` |
 | GitHub repository | `Rick-Hlp/poteto-advisor` |
 | Entry point | Mira right rail (`Poteto Advisor` / `土豆参谋`) |
 | Supported surfaces | Desktop (macOS / Windows / Linux: Basic + auto-start Local Helper) and Web (Web Online via local helper + Work Session Basic mode) |

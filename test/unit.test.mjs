@@ -582,12 +582,12 @@ test('pickDefaultDirectModel prioritizes balanced flagship models', () => {
   assert.equal(pickDefaultDirectModel(withoutNeon).key, 'codex::gpt-5.4');
 });
 
-test('plugin.json declares v0.7.6 session-scoped app with zero-config basic mode prompts and marketplace metadata', () => {
+test('plugin.json declares v0.7.7 session-scoped app with zero-config basic mode prompts and marketplace metadata', () => {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'plugin.json'), 'utf8'));
   const mira = manifest.extensions['pro.mira'];
   const app = mira.contributes.apps[0];
-  assert.equal(manifest.version, '0.7.6');
+  assert.equal(manifest.version, '0.7.7');
   assert.ok(mira.descriptionZh.length <= 240, 'descriptionZh stays within Mira 240-char cap');
   assert.equal(mira.cover, 'pro.mira/assets/cover.png');
   assert.equal(mira.screenshots.length, 5);
@@ -754,7 +754,7 @@ function parseHtmlNodes(html) {
 async function createPanelHarness({
   prefs = {},
   drafts = null,
-  hb = { seq: 1, at: Date.now(), v: '0.7.6' },
+  hb = { seq: 1, at: Date.now(), v: '0.7.7' },
   now = () => Date.now(),
   strategies = null,
   context = { kind: 'dm', title: 'Mira Bot', targetId: 'dm-1', draftText: '', contextCount: 3 },
@@ -2089,7 +2089,7 @@ await testAsync('P0-2: manual draft edit shows 已手改 + draftConflictBar on p
     hOffline.getEl('draftBox').dispatch('input');
     assert.equal(hOffline.getEl('draftDirtyTag').classList.contains('hidden'), false);
 
-    hOffline.store.set('helper.hb', { seq: 2, at: Date.now(), v: '0.7.6' });
+    hOffline.store.set('helper.hb', { seq: 2, at: Date.now(), v: '0.7.7' });
     hOffline.store.set('helper.context', { kind: 'dm', targetId: 'dm-1', title: 'Mira Bot', draftText: '', contextCount: 3 });
     await hOffline.poll();
     assert.equal(hOffline.getEl('draftBox').value, '离线写下的灵感');
@@ -2746,7 +2746,7 @@ await testAsync('v0.6.0: outdated helper version triggers versionBar alert and a
   }
 
   const hCur = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.6' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.7' },
   });
   try {
     assert.equal(hCur.getEl('helperPill').textContent, '在线');
@@ -3820,7 +3820,7 @@ await testAsync('v0.7.0: panel switches install command, manual copy hint, and f
 
     // Manual copy fallback shows Ctrl+C on Windows
     const hNoClip = await createPanelHarness({
-      hb: { seq: 1, at: Date.now(), v: '0.7.6' },
+      hb: { seq: 1, at: Date.now(), v: '0.7.7' },
       platform: 'Win32',
       userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
       clipboard: { async writeText() { throw new Error('blocked'); } },
@@ -3845,7 +3845,7 @@ await testAsync('v0.7.0: panel switches install command, manual copy hint, and f
 
 await testAsync('v0.7.0: top-bar hover quick-guide opens on hover/pin, closes on leave/Escape, and status tooltip avoids duplicate prefix', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.6' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.7' },
   });
   try {
     // Check right-rail status tooltip never duplicates "土豆参谋" and stays <= 80 chars
@@ -3911,7 +3911,7 @@ await testAsync('v0.7.0: top-bar hover quick-guide opens on hover/pin, closes on
 
 await testAsync('v0.7.0: stuck suggestions use 方案 A/B + pick-one hint when multiple and stay clean when single', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 1, at: Date.now(), v: '0.7.6' },
+    hb: { seq: 1, at: Date.now(), v: '0.7.7' },
   });
   try {
     // Multiple suggestions: show pick-one hint + 方案 A / 方案 B pills, and strip leading 1. / 方案 B： prefixes
@@ -3997,7 +3997,7 @@ await testAsync('v0.7.0: suggestion prefix cleaning keeps decimals and clock tim
 await testAsync('v0.7.2: Web Chrome UA reuses local helper engine with manual target picker and native fillComposer while isolating Desktop focus & composer', async () => {
   const filled = [];
   const h = await createPanelHarness({
-    hb: { seq: 42, at: Date.now(), v: '0.7.6' },
+    hb: { seq: 42, at: Date.now(), v: '0.7.7' },
     context: {
       kind: 'dm',
       title: '会议梳理与PPT助手',
@@ -4162,7 +4162,7 @@ await testAsync('v0.7.2: Web Safari UA without helper beside bound Work Session 
 
 await testAsync('v0.7.2: Mira Desktop Electron UA stays online, binds to helper context, mirrors draft, and uses Desktop replaceDraft', async () => {
   const h = await createPanelHarness({
-    hb: { seq: 9, at: Date.now(), v: '0.7.6' },
+    hb: { seq: 9, at: Date.now(), v: '0.7.7' },
     context: {
       kind: 'dm',
       title: '会议梳理与PPT助手',
@@ -4277,7 +4277,7 @@ await testAsync('v0.7.3: Web Chrome UA renders top-5 #webQuickBar, 1-click switc
   };
 
   const hWeb = await createPanelHarness({
-    hb: { seq: 50, at: Date.now(), v: '0.7.6' },
+    hb: { seq: 50, at: Date.now(), v: '0.7.7' },
     targets: sixTargets,
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   });
@@ -4323,7 +4323,7 @@ await testAsync('v0.7.3: Web Chrome UA renders top-5 #webQuickBar, 1-click switc
 
   // Desktop Electron UA keeps #webQuickBar hidden
   const hDesk = await createPanelHarness({
-    hb: { seq: 51, at: Date.now(), v: '0.7.6' },
+    hb: { seq: 51, at: Date.now(), v: '0.7.7' },
     targets: sixTargets,
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) @mirasim/desktop/0.0.912 Chrome/134.0.0.0 Electron/45.4.1 Safari/537.36',
   });
@@ -4492,7 +4492,7 @@ await testAsync('Mobile host marker uses the native session and ignores desktop 
   const fills = [];
   const h = await createPanelHarness({
     hostPlatform: 'phone',
-    hb: { seq: 1, at: Date.now() - 60_000, v: '0.7.6' },
+    hb: { seq: 1, at: Date.now() - 60_000, v: '0.7.7' },
     userAgent: 'Chrome/131.0 Electron/35.0',
     sessionSdk: {
       bound: () => true,
@@ -4546,7 +4546,7 @@ await testAsync('Phone relay keeps desktop context and composer isolated and fal
   const h = await createPanelHarness({
     hostPlatform: 'phone',
     now: () => currentTime,
-    hb: { seq: 1, at: currentTime, v: '0.7.6', contextSelection: true },
+    hb: { seq: 1, at: currentTime, v: '0.7.7', contextSelection: true },
     context: { kind: 'dm', targetId: 'dm-desktop', title: '桌面焦点', draftText: '桌面草稿' },
     targets: { targets: [work, room] },
     strategies: { strategies: [{ id: 'engineering', name: '工程风' }, { id: 'brief', name: '精简风' }] },
@@ -4659,7 +4659,7 @@ await testAsync('Phone relay keeps desktop context and composer isolated and fal
     assert.equal(sends[0][0], 'stuck');
     assert.notEqual(sends[0][1], '群聊草稿');
 
-    h.store.set('helper.hb', { seq: 2, at: currentTime, v: '0.7.6', contextSelection: true });
+    h.store.set('helper.hb', { seq: 2, at: currentTime, v: '0.7.7', contextSelection: true });
     await h.poll();
     assert.equal(h.getEl('helperPill').textContent, '主机中继在线');
     assert.match(h.getEl('bindText').textContent, /示例群聊/);
