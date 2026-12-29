@@ -514,6 +514,13 @@ export function createModelRunner(host, log, contextReader = null) {
       }
       checkPrePromptAbort('after-context');
 
+      // Without a session ID the panel routes results by title. Its background
+      // probe has no SDK hint, so keep the title captured when the user clicked.
+      if (expectedBinding?.kind === 'session' && !expectedBinding.targetId && expectedBinding.title
+          && activeCtx?.kind === 'session' && !activeCtx.targetId) {
+        activeCtx = { ...activeCtx, title: expectedBinding.title };
+      }
+
       const hasExpectedBinding = Boolean(expectedBinding && typeof expectedBinding === 'object' && expectedBinding.targetId);
       const bindingMatchesActive = !strictBinding && hasExpectedBinding && Boolean(
         activeCtx

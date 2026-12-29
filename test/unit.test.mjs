@@ -1831,6 +1831,56 @@ function makeGroupContextReader(historyTargets) {
   };
 }
 
+for (const action of ['polish', 'stuck']) {
+  await testAsync(`Desktop keeps ${action} results in the requesting session when the SDK supplies a different title without an ID`, async () => {
+    const marker = '参谋测试结果';
+    const turnText = JSON.stringify(action === 'stuck'
+      ? { diagnosis: marker, suggestions: [{ text: '继续' }] }
+      : { rewritten: marker, changes: [] });
+    const { host } = makeProtocolFakeHost({ turnText });
+    host.interact = async (args) => {
+      if (args.command === 'nav.history.state') return { ok: true, data: { current: { tab: 'tasks' } } };
+      return { ok: true, matched: 1, text: '测试草稿', window: 'main' };
+    };
+    const reader = createContextReader(host, () => {});
+    const runner = createModelRunner(host, () => {}, reader);
+    const context = await reader.detectActiveContext(null);
+    assert.equal(context.targetId, '');
+
+    let run;
+    const h = await createPanelHarness({
+      hostPlatform: 'desktop',
+      context,
+      sessionSdk: { bound: () => true, info: async () => ({ title: 'SDK 会话标题' }) },
+      onHelperCall(op, args) {
+        if (op !== 'runAdvisor') return { ok: true, data: {} };
+        run = runner.runAdvisor({ ...args, agent: 'antigravity', model: 'gemini-4-neon', autoInherit: false });
+        return run.then((data) => ({ ok: true, data }));
+      },
+    });
+    try {
+      h.getEl(action === 'stuck' ? 'btnStuck' : 'btnPolish').dispatch('click');
+      await h.flush();
+      assert.ok(run);
+      const data = await run;
+      await h.flush();
+      assert.ok(h.getEl('resultArea').innerHTML.includes(marker), 'result must appear in the requesting panel');
+      assert.equal(data.execution.bindingTitle, context.title);
+      assert.equal(data.execution.bindingTargetId, '');
+
+      h.store.set('helper.context', { ...context, targetId: 'codex:other' });
+      h.store.set('latest.result', { ...data, id: 'polled-result' });
+      await h.poll();
+      assert.ok(!h.getEl('resultArea').innerHTML.includes(marker), 'a same-title session with an ID stays isolated');
+      h.store.set('helper.context', context);
+      await h.poll();
+      assert.ok(h.getEl('resultArea').innerHTML.includes(marker));
+    } finally {
+      h.dispose();
+    }
+  });
+}
+
 await testAsync('model-runner honors respectEmptyDraft and pins execution binding to expectedBinding', async () => {
   const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'poteto-runner-'));
   const origHome = process.env.HOME;
