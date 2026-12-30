@@ -317,6 +317,7 @@
     lastQuotaSig: '',
     polling: false,
     writingComposer: false,
+    composerRefByTarget: new Map(),
   };
 
   function normText(s) {
@@ -719,11 +720,36 @@
   }
 
   function canUseNativeWebFill() {
-    if (!IS_WEB_SURFACE || !hasSpace || !hasFn(space.ui, 'fillComposer')) return false;
+    if (!hasSpace || !hasFn(space.ui, 'fillComposer')) return false;
     const bound = refreshSdkBound();
+    // Desktop without the local helper: only where Mira can aim at one composer and undo the fill (0.0.941+).
+    if (!IS_WEB_SURFACE) return bound && !state.helperOnline && hasFn(space.ui, 'composer');
     const b = effectiveBinding();
     if (bound && b.source === 'web-pick') return b.kind === 'session' && b.targetId === state.sessionInfo?.sessionKey;
     return !IS_MOBILE || bound;
+  }
+
+  // Mira 0.0.941+: composer() names the message box the user is at when they press a button. The name carries none
+  // of the draft. Filling by it never lands in another chat, and answers `conflict` when the user has edited since.
+  async function markComposer(targetKey) {
+    if (!hasSpace || !hasFn(space.ui, 'composer')) return;
+    state.composerRefByTarget.delete(targetKey);
+    try {
+      const box = await space.ui.composer();
+      if (box && box.ref) state.composerRefByTarget.set(targetKey, box.ref);
+    } catch (_) { /* fill without a name, as before */ }
+  }
+
+  // Throws with Mira's code when nothing was filled in. Older versions answer nothing: taken as filled, as before.
+  async function nativeFill(text, mode, targetKey) {
+    const ref = state.composerRefByTarget.get(targetKey);
+    const r = await safePromise(space.ui.fillComposer(text, ref ? { mode, ref } : { mode }));
+    if (r && r.ok === false) throw Object.assign(new Error('fill_refused'), { code: r.code });
+  }
+
+  function nativeFilledLabel() {
+    if (IS_MOBILE) return '已回填到当前会话（未发送）';
+    return IS_WEB_SURFACE ? '已回填到当前网页输入框（未发送）' : '已回填到输入框（未发送）';
   }
 
   function canFillComposer() {
@@ -3058,6 +3084,7 @@
       setCtxMenuOpen(true);
       return;
     }
+    if (action !== 'audit') markComposer(b.targetKey);
     const entry = getDraftEntry(b.targetKey);
     let draftText = String(el.draftBox.value || '').trim();
 
@@ -3282,8 +3309,8 @@
       if (canUseNativeWebFill()) {
         state.writingComposer = true;
         try {
-          await safePromise(space.ui.fillComposer(cleanText, { mode: 'append' }));
-          toast(IS_MOBILE ? '已回填到当前会话（未发送）' : '已回填到当前网页输入框（未发送）');
+          await nativeFill(cleanText, 'append', b.targetKey);
+          toast(nativeFilledLabel());
         } catch (_) {
           await copyText(cleanText);
         } finally {
@@ -3350,7 +3377,7 @@
         const draftBoxBefore = el.draftBox.value;
         state.writingComposer = true;
         try {
-          await safePromise(space.ui.fillComposer(nextText, { mode: 'replace' }));
+          await nativeFill(nextText, 'replace', b.targetKey);
           const undoRec = {
             text: draftBoxBefore,
             appliedText: nextText,
@@ -3376,10 +3403,16 @@
           renderDraftDirtyTag();
           renderDraftConflictBar();
           updatePrimaryEmphasis();
-          toast(IS_MOBILE ? '已回填到当前会话（未发送）' : '已回填到当前网页输入框（未发送）');
+          toast(nativeFilledLabel());
           if (state.lastResult) renderResult(state.lastResult);
-        } catch (_) {
-          await copyText(nextText);
+        } catch (e) {
+          if (e && e.code === 'conflict') {
+            // Named again within this press, so a second press replaces what the user has now seen.
+            markComposer(b.targetKey);
+            setError('输入框里的字在这期间改过，没有覆盖。确认要换成新稿，请再点一次回填。', 'info');
+          } else {
+            await copyText(nextText);
+          }
         } finally {
           state.writingComposer = false;
         }
@@ -3520,7 +3553,7 @@
       if (canUseNativeWebFill()) {
         state.writingComposer = true;
         try {
-          await safePromise(space.ui.fillComposer(undo.text, { mode: 'replace' }));
+          await nativeFill(undo.text, 'replace', b.targetKey);
           const entry = getDraftEntry(b.targetKey);
           entry.text = undo.text;
           entry.lastLive = undo.text;
@@ -3542,8 +3575,13 @@
           updatePrimaryEmphasis();
           toast('已撤销回原草稿（未发送）');
           if (state.lastResult) renderResult(state.lastResult);
-        } catch (_) {
-          await copyText(undo.text);
+        } catch (e) {
+          const copied = await copyText(undo.text);
+          if (e && e.code === 'conflict') {
+            setError(copied.ok
+              ? '回填后你又改过输入框，没有撤销；原稿已复制到剪贴板。'
+              : '回填后你又改过输入框，没有撤销。', 'info');
+          }
         } finally {
           state.writingComposer = false;
         }
@@ -3654,7 +3692,7 @@
     const bCur = effectiveBinding();
     const matched = isResultMatchedToBinding(res, bCur);
     const resKey = res.id || `${res.action}-cur`;
-    const offlineNotice = !state.helperOnline && !IS_MOBILE
+    const offlineNotice = !state.helperOnline && !IS_MOBILE && !online
       ? '<div class="fallback-note">当前为基础模式（未连接本机助手）：请点「一键复制」手动粘贴到输入框；安装本机助手可解锁一键回填与撤销。</div>'
       : '';
 

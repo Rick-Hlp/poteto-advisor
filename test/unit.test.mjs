@@ -763,6 +763,7 @@ async function createPanelHarness({
   onHelperCall = null,
   sessionSdk = null,
   fillComposer = null,
+  composer = null,
   clipboard = undefined,
   execCommand = undefined,
   hostPlatform = undefined,
@@ -905,6 +906,7 @@ async function createPanelHarness({
         return undefined;
       },
       ...(fillComposer ? { fillComposer } : {}),
+      ...(composer ? { composer } : {}),
     },
     session: sessionSdk || { bound: () => false },
     fn: async (name, args) => {
@@ -4533,6 +4535,65 @@ await testAsync('Mobile host marker uses the native session and ignores desktop 
     assert.match(h.getEl('manualCopyHint').textContent, /长按/);
   } finally {
     h.dispose();
+  }
+});
+
+await testAsync('Desktop basic mode fills natively by the composer named at the press, and never over words edited since', async () => {
+  const fills = [];
+  let named = 0;
+  let answer = { ok: true };
+  const options = {
+    hostPlatform: 'desktop',
+    hb: null,
+    sessionSdk: {
+      bound: () => true,
+      info: async () => ({ sessionKey: 'test:desk', title: '验收工作会话' }),
+      send: async () => {},
+    },
+    fillComposer: async (...args) => { fills.push(args); return answer; },
+  };
+  const polish = async (h) => {
+    h.getEl('draftBox').value = '原草稿';
+    h.getEl('draftBox').dispatch('input');
+    h.getEl('btnPolish').dispatch('click');
+    await h.flush();
+    h.store.set('latest.result', {
+      id: 'desk', action: 'polish', at: Date.now(), original: '原草稿', rewritten: '新草稿',
+      execution: { channel: 'session' },
+    });
+    await h.poll();
+  };
+  const h = await createPanelHarness({ ...options, composer: async () => ({ ref: 'c' + (++named) }) });
+  try {
+    await polish(h);
+    answer = { ok: false, code: 'conflict' };
+    h.getEl('btnApplyReplace').dispatch('click');
+    await h.flush();
+    assert.equal(fills[0][0], '新草稿');
+    assert.equal(fills[0][1].mode, 'replace');
+    assert.equal(fills[0][1].ref, 'c1');
+    assert.match(h.getEl('errorBar').textContent, /没有覆盖/);
+    assert.equal(h.getEl('draftBox').value, '原草稿');
+
+    answer = { ok: true };
+    h.getEl('btnApplyReplace').dispatch('click');
+    await h.flush();
+    assert.equal(fills[1][0], '新草稿');
+    assert.equal(fills[1][1].mode, 'replace');
+    assert.equal(fills[1][1].ref, 'c2');
+    assert.equal(h.getEl('draftBox').value, '新草稿');
+  } finally {
+    h.dispose();
+  }
+
+  // Before 0.0.941 there is no composer(): desktop basic mode stays copy-only.
+  const old = await createPanelHarness(options);
+  try {
+    await polish(old);
+    assert.match(old.getEl('resultArea').innerHTML, /一键复制新版/);
+    assert.doesNotMatch(old.getEl('resultArea').innerHTML, /btnApplyReplace/);
+  } finally {
+    old.dispose();
   }
 });
 
