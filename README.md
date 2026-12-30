@@ -34,7 +34,7 @@ You can get started from text alone without relying on screenshots (works on mac
 - **Basic mode (works immediately, macOS / Windows / Linux / Mira Web):**
   1. Open any **Work Session**, then open Poteto Advisor beside it (status badge shows **基础模式** / Basic).
   2. Paste or type your draft into the panel draft box (**输入框草稿**); for stuck diagnosis you can run directly against the active session.
-  3. Click an action to run via the active session, then click **一键复制** (One-click copy), paste into your composer, and press Enter yourself.
+  3. Click an action to run via the active session. On Mira 0.0.941 or later, click **追加到草稿 / 回填到当前会话（不发送）** to put the text into your composer; on earlier versions click **一键复制** (One-click copy) and paste. Either way you press Enter yourself.
 - **Enhanced mode (optional local helper, macOS, Windows & Linux login auto-start):**
   1. Install the optional helper once (see [Install or upgrade the local helper](#2-optional-install-or-upgrade-the-local-helper-desktop-enhanced-mode) below); the status badge turns green (**在线** / Online).
   2. Automatically tracks your active **Work Session, Bot DM, Group Chat, General room, and standalone channel window**, mirroring whatever you type in the main composer.
@@ -45,7 +45,7 @@ You can get started from text alone without relying on screenshots (works on mac
 1. **Workflow A — Stuck and unsure what to ask next ("我现在该问什么")**
    - With the helper online, choose the context for the current conversation: recent N messages (10 by default, adjustable from 1 to 50), all messages, individually selected messages, or draft only.
    - Click **我现在该问什么**. The panel returns a plain-language blocker diagnosis, 1–2 missing alignment points, plain explanations of key domain terms, and ready-to-send option cards (labeled `方案 A` / `方案 B` when multiple options exist — pick just one, no need to send all).
-   - Click **追加到草稿（不发送）** (helper online) to append to the main composer, or **一键复制** (basic mode) to copy.
+   - Click **追加到草稿（不发送）** (helper online, or basic mode on Mira 0.0.941 or later) to append to the main composer, or **一键复制** (basic mode on earlier versions) to copy.
 2. **Workflow B — Sharpening a rough draft ("帮我改这句话")**
    - Type or paste your rough draft (for example, "keep fixing that error from earlier"). Use **清空此处** to clear only the panel box without touching the main composer, or **从主框读取** to pull the main composer on demand.
    - Click **帮我改这句话**. Results open in a full-width stacked view with clean plain-text output (no raw Markdown symbols) above the clamped original draft. At `≥ 520 px` panel width (within a `2.5x` length ratio), a **左右对比 / 单列阅读** side-by-side toggle appears; rewrite rationale stays collapsed under **查看改动理由**.
@@ -65,7 +65,8 @@ You can get started from text alone without relying on screenshots (works on mac
 | Works immediately after market install | Yes (open beside any Work Session) | Yes (ask an agent via bundled skill or run one line) |
 | Stuck diagnosis, draft polish, rule trimming suggestions | Yes (via Mira native session channel) | Yes (direct run with any installed agent/model) |
 | Manual draft box & truthful one-click copy | Yes | Yes |
-| Live composer mirroring, one-click replace & undo | Copy and paste manually | Yes (React-synced `setValue` + conflict-safe undo) |
+| Live composer mirroring | No, paste your draft into the panel | Yes |
+| One-click replace & conflict-safe undo | Mira 0.0.941 or later (native fill, never reads your composer); copy and paste on earlier versions | Yes (React-synced `setValue` + conflict-safe undo) |
 | Bot DMs, Group Chats, General, channel windows | Work Sessions only | Yes (automatic window binding + cross-session guards) |
 | Per-session context depth picker (1–50 messages) | Follows active Work Session | Yes (recent `1/2/5/10/20/50` or custom `1–50`, all, selected messages, or draft only) |
 | Model / quota / effort drawer & global search | Uses active session model | Yes (Pinned / Follow / Custom + quota sources) |
